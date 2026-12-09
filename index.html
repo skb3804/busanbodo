@@ -12,6 +12,8 @@
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
     <!-- PDF.js (PDF Text Extractor) -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <!-- Supabase JS Client -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <!-- Lucide Icons -->
     <script src="https://unpkg.com/lucide@latest"></script>
     <!-- Google Fonts: Pretendard -->
@@ -65,6 +67,23 @@
                 </div>
                 <!-- Action Buttons -->
                 <div class="flex flex-wrap items-center gap-2">
+                    <!-- Supabase Month Selector & Connection Controls -->
+                    <div id="supabase-controls" class="inline-flex items-center gap-1.5 bg-slate-100 p-1 rounded-lg border border-slate-200">
+                        <span id="sb-status-dot" class="w-2 h-2 rounded-full bg-slate-400 ml-1.5" title="Supabase 미연결 (로컬 저장 모드)"></span>
+                        <select id="sb-month-select" onchange="handleMonthSelectChange()" class="text-xs font-bold text-slate-700 bg-transparent px-1.5 py-1 focus:outline-none cursor-pointer" title="불러올 보고 월 선택">
+                            <option value="ALL">전체 누적 DB</option>
+                        </select>
+                        <button type="button" onclick="fetchArticlesFromSupabase(true)" id="btn-sb-sync" class="hidden p-1 rounded hover:bg-white text-slate-600 transition-colors cursor-pointer" title="Supabase DB 새로고침">
+                            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                        </button>
+                        <button type="button" onclick="deleteSelectedMonthFromSupabase()" id="btn-sb-delete-month" class="hidden p-1 rounded hover:bg-red-50 text-red-600 transition-colors cursor-pointer" title="선택한 월 데이터 DB에서 삭제">
+                            <i data-lucide="calendar-x" class="w-3.5 h-3.5"></i>
+                        </button>
+                        <button type="button" onclick="openSupabaseModal()" class="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-bold bg-white text-slate-800 shadow-sm hover:bg-slate-50 transition-all cursor-pointer" title="Supabase 프로젝트 URL 및 API Key 설정">
+                            <i data-lucide="database" class="w-3.5 h-3.5 text-emerald-600"></i>
+                            <span id="sb-btn-label">DB 연결</span>
+                        </button>
+                    </div>
                     <button type="button" onclick="downloadExcelTemplate()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-all cursor-pointer" title="업로드용 표준 엑셀 양식 다운로드">
                         <i data-lucide="file-down" class="w-3.5 h-3.5 text-slate-600"></i>
                         <span class="hidden md:inline">양식 샘플</span>
@@ -86,8 +105,8 @@
     <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
 
         <!-- PDF & Excel Drag & Drop Upload Banner -->
-        <section id="excel-dropzone" ondragenter="handleDragEnter(event)" ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handleFileDrop(event)" onclick="document.getElementById('multi-file-input').click()" class="bg-white rounded-2xl border-2 border-dashed border-slate-300 hover:border-red-400 hover:bg-red-50/20 p-4 sm:px-6 sm:py-4 transition-all cursor-pointer space-y-3 select-none">
-            <input type="file" id="multi-file-input" accept=".pdf,.xlsx,.xls,.csv,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" multiple onchange="handleMultiFileSelect(event)" class="hidden">
+        <section id="excel-dropzone" class="relative bg-white rounded-2xl border-2 border-dashed border-slate-300 hover:border-red-400 hover:bg-red-50/20 p-4 sm:px-6 sm:py-4 transition-all cursor-pointer space-y-3 select-none">
+            <input type="file" id="multi-file-input" accept=".pdf,.xlsx,.xls,.csv,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" multiple onchange="handleMultiFileSelect(event)" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" title="클릭하거나 파일을 이곳에 끌어다 놓으세요">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pointer-events-none">
                 <div class="flex items-center gap-3.5">
                     <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
@@ -98,7 +117,7 @@
                         <p class="text-xs text-slate-500 mt-0.5">여러 개 파일(.pdf, .xlsx, .xls, .csv)을 동시에 담은 뒤 우측 <span class="font-semibold text-slate-700">[적용]</span> 버튼을 누르면 단신·리포트·포토뉴스·WEB 등 형식까지 일괄 분석됩니다.</p>
                     </div>
                 </div>
-                <div class="flex items-center gap-2 shrink-0 pointer-events-auto" onclick="event.stopPropagation()">
+                <div class="relative z-20 flex items-center gap-2 shrink-0 pointer-events-auto" onclick="event.stopPropagation()">
                     <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-slate-100 px-3 py-2 rounded-lg cursor-pointer select-none">
                         <input type="checkbox" id="dedupe-mode" checked class="rounded text-red-600 focus:ring-red-500">
                         <span>중복 기사 제외</span>
@@ -114,7 +133,7 @@
                 </div>
             </div>
             <!-- Queued Files Chips -->
-            <div id="queued-files-bar" onclick="event.stopPropagation()" class="hidden pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+            <div id="queued-files-bar" onclick="event.stopPropagation()" class="relative z-20 hidden pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 pointer-events-auto">
                 <div id="queued-files-list" class="flex flex-wrap items-center gap-1.5"></div>
                 <button type="button" onclick="clearQueuedFiles()" class="text-xs text-slate-400 hover:text-red-600 px-2 py-1 rounded hover:bg-red-50 transition-colors">
                     대기 목록 비우기
@@ -281,16 +300,168 @@
                 </div>
             </section>
 
-            <!-- Charts Grid (Trend, Reporter, Category, Format) -->
+            <!-- Social Value (SV) Measurement & Evaluation Panel -->
+            <section class="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm space-y-5">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                            <i data-lucide="award" class="w-5 h-5"></i>
+                        </div>
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <h2 class="text-base font-extrabold text-slate-900">B tv 부산뉴스 사회적 가치(SV) 비교 및 평가 리포트</h2>
+                                <span id="sv-grade-badge" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600">데이터 대기</span>
+                            </div>
+                            <p class="text-xs text-slate-500 mt-0.5">일반 웹 부산뉴스 종합 벤치마크 대비 B tv 부산뉴스 공익 지수(L-SVI) 비교 및 환산 가치</p>
+                        </div>
+                    </div>
+                    <button type="button" onclick="toggleSvFormulaGuide()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 transition-colors self-start sm:self-auto cursor-pointer">
+                        <i data-lucide="info" class="w-3.5 h-3.5"></i>
+                        <span>산출·비교 기준 보기</span>
+                    </button>
+                </div>
+
+                <!-- Collapsible Formula Explanation -->
+                <div id="sv-formula-guide" class="hidden bg-slate-50 rounded-xl border border-slate-200/80 p-4 text-xs text-slate-600 space-y-2 leading-relaxed">
+                    <p class="font-bold text-slate-800">📊 B tv 부산뉴스 vs 일반 웹 부산뉴스 비교 평가 기준</p>
+                    <ul class="list-disc pl-4 space-y-1">
+                        <li><strong>일반 웹 부산뉴스 종합 기준 (벤치마크 64.5점)</strong>: 주요 포털·온라인 매체의 부산 관련 일반 뉴스 표본(광역 시정·단순 보도자료 비중 높고 기초구 밀착도 및 심층 기획 비중이 낮은 구조: 지역밀착 12.0 + 재난안전 16.5 + 시정감시 15.0 + 포용복지 11.0 + 디지털확산 10.0)과 동일 기준으로 비교 평가합니다.</li>
+                        <li><strong>B tv 부산뉴스 사회적 가치 지수 (L-SVI, 100점 만점)</strong>: 담당 7개 권역 밀착도(25점) + 재난·안전 기여도(25점) + 시정 감시·심층의제(25점) + 취약계층·공동체 포용(15점) + 디지털·시민접근(10점) 합산</li>
+                        <li><strong>B tv 부산뉴스 환산 사회적 가치 (SV)</strong>: 기사 건당 기준 점수(<code>10점</code> / 기준단가 <code>50만 원</code>) × 형식별 제작 계수(<code>리포트·ST대담 2.0</code>, <code>출연 1.5</code>, <code>WEB 1.2</code>, <code>단신 1.0</code>, <code>포토뉴스 0.8</code>) × 공익성 가중치(<code>사건·사고 1.5</code>, <code>정치·행정 1.3</code>, <code>교육·사회 1.2</code>, <code>일반 1.0</code>)</li>
+                    </ul>
+                </div>
+
+                <!-- SV Top Summary Metrics (2-Column Comparison & Valuation Layout) -->
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <!-- Card 1: B tv Busan News L-SVI vs General Web Busan News Benchmark -->
+                    <div class="rounded-xl bg-gradient-to-br from-indigo-600 via-indigo-700 to-blue-800 text-white p-5 shadow-sm flex flex-col justify-between space-y-4">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-xs font-bold uppercase tracking-wider text-indigo-100">B tv 부산뉴스 지수 vs 일반 웹 부산뉴스 비교</span>
+                            <span id="sv-benchmark-diff-badge" class="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-white/15 text-amber-200 border border-white/20">비교 대기</span>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3 items-center pt-1">
+                            <!-- B tv Busan News -->
+                            <div class="bg-white/10 rounded-xl p-3 border border-white/15">
+                                <p class="text-[11px] font-bold text-indigo-200">B tv 부산뉴스 (L-SVI)</p>
+                                <div class="mt-1 flex items-baseline gap-1.5">
+                                    <span id="sv-total-score" class="text-3xl font-extrabold text-white">0.0</span>
+                                    <span class="text-xs font-medium text-indigo-200">/ 100점</span>
+                                </div>
+                            </div>
+                            <!-- General Web Busan News Benchmark -->
+                            <div class="bg-slate-900/30 rounded-xl p-3 border border-white/10">
+                                <p class="text-[11px] font-bold text-slate-300">일반 웹 부산뉴스 종합</p>
+                                <div class="mt-1 flex items-baseline gap-1.5">
+                                    <span id="sv-web-benchmark-score" class="text-2xl font-extrabold text-slate-200">64.5</span>
+                                    <span class="text-xs font-medium text-slate-400">/ 100점</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Visual Comparison Bar -->
+                        <div class="space-y-1.5">
+                            <div class="flex justify-between text-[11px] text-indigo-100">
+                                <span id="sv-compare-summary">일반 웹 부산뉴스 대비 공익성·지역밀착 우위 분석</span>
+                                <span id="sv-compare-ratio" class="font-bold text-amber-200">-</span>
+                            </div>
+                            <div class="w-full h-2 bg-slate-900/40 rounded-full overflow-hidden relative">
+                                <div id="sv-btv-compare-bar" class="h-full bg-amber-300 rounded-full transition-all duration-500" style="width: 0%"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Card 2: Monetized SV Card (B tv Busan News Value) -->
+                    <div class="rounded-xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white p-5 shadow-sm flex flex-col justify-between space-y-4">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold uppercase tracking-wider text-emerald-100">B tv 부산뉴스 환산 사회적 가치 (SV)</span>
+                            <i data-lucide="coins" class="w-4 h-4 text-emerald-200"></i>
+                        </div>
+                        <div class="flex flex-wrap items-baseline gap-2.5 py-1">
+                            <span id="sv-money-score" class="text-4xl font-extrabold tracking-tight">0</span>
+                            <span class="text-base font-bold text-emerald-100">점</span>
+                            <span id="sv-money-sub-amount" class="text-xs font-bold px-2.5 py-1 rounded-lg bg-white/15 text-emerald-50 border border-white/15">(환산 0만 원)</span>
+                        </div>
+                        <div class="bg-black/15 rounded-xl px-3.5 py-2.5 border border-white/10">
+                            <p id="sv-money-desc" class="text-xs text-emerald-50 font-medium">기사당 평균: 0.0점 (0만 원) · 심층보도 비중 0%</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 5 Dimensions Breakdown Progress Bars -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-1">
+                    <!-- Dimension 1 -->
+                    <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+                        <div class="flex items-center justify-between text-xs">
+                            <span class="font-bold text-slate-700">① 담당권역 밀착</span>
+                            <span id="sv-dim1-score" class="font-extrabold text-indigo-600">0.0 / 25</span>
+                        </div>
+                        <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+                            <div id="sv-dim1-bar" class="h-full bg-indigo-600 rounded-full transition-all duration-500" style="width: 0%"></div>
+                        </div>
+                        <p id="sv-dim1-meta" class="text-[11px] text-slate-500">기초자치구 밀착 보도 0건</p>
+                    </div>
+
+                    <!-- Dimension 2 -->
+                    <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+                        <div class="flex items-center justify-between text-xs">
+                            <span class="font-bold text-slate-700">② 재난·안전 기여</span>
+                            <span id="sv-dim2-score" class="font-extrabold text-red-600">0.0 / 25</span>
+                        </div>
+                        <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+                            <div id="sv-dim2-bar" class="h-full bg-red-600 rounded-full transition-all duration-500" style="width: 0%"></div>
+                        </div>
+                        <p id="sv-dim2-meta" class="text-[11px] text-slate-500">재난·안전·사고 대응 0건</p>
+                    </div>
+
+                    <!-- Dimension 3 -->
+                    <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+                        <div class="flex items-center justify-between text-xs">
+                            <span class="font-bold text-slate-700">③ 시정 감시·의제</span>
+                            <span id="sv-dim3-score" class="font-extrabold text-amber-600">0.0 / 25</span>
+                        </div>
+                        <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+                            <div id="sv-dim3-bar" class="h-full bg-amber-500 rounded-full transition-all duration-500" style="width: 0%"></div>
+                        </div>
+                        <p id="sv-dim3-meta" class="text-[11px] text-slate-500">심층 리포트·대담 0건</p>
+                    </div>
+
+                    <!-- Dimension 4 -->
+                    <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+                        <div class="flex items-center justify-between text-xs">
+                            <span class="font-bold text-slate-700">④ 취약계층·포용</span>
+                            <span id="sv-dim4-score" class="font-extrabold text-emerald-600">0.0 / 15</span>
+                        </div>
+                        <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+                            <div id="sv-dim4-bar" class="h-full bg-emerald-600 rounded-full transition-all duration-500" style="width: 0%"></div>
+                        </div>
+                        <p id="sv-dim4-meta" class="text-[11px] text-slate-500">복지·교육·상생 보도 0건</p>
+                    </div>
+
+                    <!-- Dimension 5 -->
+                    <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+                        <div class="flex items-center justify-between text-xs">
+                            <span class="font-bold text-slate-700">⑤ 디지털·시민접근</span>
+                            <span id="sv-dim5-score" class="font-extrabold text-cyan-600">0.0 / 10</span>
+                        </div>
+                        <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+                            <div id="sv-dim5-bar" class="h-full bg-cyan-600 rounded-full transition-all duration-500" style="width: 0%"></div>
+                        </div>
+                        <p id="sv-dim5-meta" class="text-[11px] text-slate-500">WEB·포토·출연 확산 0건</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Charts Grid (Reporter SV Bar Comparison, Reporter Count, Category, Format) -->
             <section class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-6">
-                <!-- Period Trend Chart (6/12 width) -->
+                <!-- Reporter Social Value Bar Chart (6/12 width) -->
                 <div class="lg:col-span-6 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col">
                     <div class="flex items-center justify-between mb-4">
                         <div>
-                            <h3 class="text-base font-bold text-slate-900">기간별 기사 출고 추이</h3>
-                            <p class="text-xs text-slate-500">일자별 부산보도국 기사 송출 건수 변화</p>
+                            <h3 class="text-base font-bold text-slate-900">기자별 사회적 가치(SV) 비교</h3>
+                            <p class="text-xs text-slate-500">취재기자별 누적 SV 점수(pt) 및 환산 가치 비교 (클릭 시 필터링)</p>
                         </div>
-                        <span class="text-xs font-medium px-2.5 py-1 rounded-md bg-slate-100 text-slate-600">일별 집계</span>
+                        <span class="text-xs font-medium px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">기자별 SV 점수</span>
                     </div>
                     <div class="relative flex-1 min-h-[250px] w-full">
                         <canvas id="trendChart"></canvas>
@@ -403,7 +574,7 @@
     <footer class="bg-white border-t border-slate-200 py-5 mt-12">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
             <p>SK브로드밴드 부산보도국 기사 정리·분석 대시보드</p>
-            <p>엑셀(.xlsx, .xls, .csv) 파일 업로드 기반 다차원 보도 통계 분석 도구</p>
+            <p>엑셀(.xlsx, .xls, .csv) 파일 업로드 기반 다차원 보도 통계 · 사회적 가치(SV) 분석 도구</p>
         </div>
     </footer>
 
@@ -462,6 +633,71 @@
                         </select>
                     </div>
                     <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">자치구/출입처</label>
+                        <select id="add-district" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
+                            <option value="AUTO">자동 감지</option>
+                            <option value="부산시 전역">부산시 전역</option>
+                            <option value="부산시청">부산시청</option>
+                            <option value="부산시의회">부산시의회</option>
+                            <option value="부산시교육청">부산시교육청</option>
+                            <option value="강서구">강서구</option>
+                            <option value="남구">남구</option>
+                            <option value="수영구">수영구</option>
+                            <option value="동구">동구</option>
+                            <option value="해운대구">해운대구</option>
+                            <option value="서구·동구">서구·동구</option>
+                            <option value="사하구">사하구</option>
+                            <option value="사상구">사상구</option>
+                            <option value="북구">북구</option>
+                        </select>
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">기사 요약 (선택)</label>
+                    <textarea id="add-summary" rows="2" placeholder="기사 핵심 내용을 간략히 입력하세요." class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"></textarea>
+                </div>
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeModal('add-modal')" class="px-4 py-2 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100">취소</button>
+                    <button type="submit" class="px-4 py-2 rounded-lg bg-red-600 text-white text-xs font-bold hover:bg-red-700">기사 등록</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 2: Article Detail & Re-classification Modal -->
+    <!-- ===================================================================== -->
+    <div id="detail-modal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-lg w-full shadow-2xl overflow-hidden">
+            <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+                <div class="flex items-center gap-2 text-xs text-slate-500">
+                    <span id="detail-date" class="font-mono font-semibold"></span>
+                    <span>·</span>
+                    <span id="detail-reporter" class="font-bold text-slate-700"></span>
+                </div>
+                <button onclick="closeModal('detail-modal')" class="p-1 rounded-lg text-slate-400 hover:text-slate-700">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="p-6 space-y-4">
+                <input type="hidden" id="detail-id">
+                <div>
+                    <h4 id="detail-title" class="text-base font-extrabold text-slate-900 leading-snug"></h4>
+                    <p id="detail-summary" class="text-xs text-slate-600 mt-2 bg-slate-50 p-3 rounded-xl border border-slate-200/80 leading-relaxed"></p>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">취재기자 분류</label>
+                        <select id="detail-reporter-select" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
+                            <option value="김석진">김석진 기자</option>
+                            <option value="박철우">박철우 기자</option>
+                            <option value="장동원">장동원 기자</option>
+                            <option value="박재한">박재한 기자</option>
+                            <option value="기타">기타</option>
+                        </select>
+                    </div>
+                    <div>
                         <label class="block text-xs font-bold text-slate-700 mb-1">기사 형식 변경</label>
                         <select id="detail-format" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
                             <option value="단신">단신</option>
@@ -506,28 +742,94 @@
                     </div>
                 </div>
 
-                <div class="flex items-center justify-between pt-4">
+                <div class="flex items-center justify-between pt-4 border-t border-slate-100">
                     <a id="detail-link" href="https://news.skbroadband.com/news/articleList.html?sc_section_code=S1N7&view_type=sm" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 text-xs font-bold text-red-600 hover:underline">
                         <span>원문 링크 열기</span>
                         <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
                     </a>
                     <div class="flex gap-2">
-                        <button onclick="deleteCurrentArticle()" class="px-3 py-2 rounded-lg text-xs font-semibold text-red-600 hover:bg-red-50">삭제</button>
-                        <button onclick="saveDetailChanges()" class="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-bold hover:bg-slate-800">분류 저장</button>
+                        <button type="button" onclick="deleteCurrentArticle()" class="px-3 py-2 rounded-lg text-xs font-semibold text-red-600 hover:bg-red-50">삭제</button>
+                        <button type="button" onclick="saveDetailChanges()" class="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-bold hover:bg-slate-800">분류 저장</button>
                     </div>
                 </div>
             </div>
         </div>
     </div>
 
+    <!-- ===================================================================== -->
+    <!-- MODAL 3: Supabase Cloud DB Connection Settings -->
+    <!-- ===================================================================== -->
+    <div id="supabase-modal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl overflow-hidden">
+            <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="database" class="w-4 h-4 text-emerald-600"></i>
+                    <h3 class="text-base font-bold text-slate-900">Supabase 월별 기사 DB 연동</h3>
+                </div>
+                <button onclick="closeModal('supabase-modal')" class="p-1 rounded-lg text-slate-400 hover:text-slate-700">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <form onsubmit="handleSaveSupabaseConfig(event)" class="p-6 space-y-4">
+                <p class="text-xs text-slate-600 leading-relaxed bg-emerald-50/70 border border-emerald-200 rounded-xl p-3">
+                    Supabase 프로젝트의 <strong>Project URL</strong>과 <strong>anon public Key</strong>를 입력하면, 매월 업로드하는 엑셀 기사가 클라우드(<code>busan_articles</code>)에 자동 누적 저장되고 실행 시 불러옵니다.
+                </p>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">Project URL *</label>
+                    <input type="url" id="sb-url-input" required placeholder="https://xxxxxxxxxxxx.supabase.co" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">Anon Public API Key *</label>
+                    <input type="password" id="sb-key-input" required placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono">
+                </div>
+                <div class="flex items-center justify-between pt-2 border-t border-slate-100">
+                    <button type="button" onclick="disconnectSupabase()" class="px-3 py-2 rounded-lg text-xs font-semibold text-red-600 hover:bg-red-50">연결 해제</button>
+                    <div class="flex gap-2">
+                        <button type="button" onclick="closeModal('supabase-modal')" class="px-3 py-2 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100">닫기</button>
+                        <button type="submit" class="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700">연결 및 불러오기</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- JavaScript Application Logic -->
     <script>
         // =========================================================================
-        // 1. STATE & CONSTANTS
+        // 1. STATE, CONSTANTS & SUPABASE CLIENT
         // =========================================================================
         const STORAGE_KEY = 'skb_busan_news_excel_articles_v3';
+        const SB_CONFIG_KEY = 'skb_busan_supabase_config_v1';
+        const DEFAULT_SB_URL = 'https://pbsvmqznuthkgckzrjum.supabase.co';
+        const DEFAULT_SB_KEY = 'sb_publishable_SnBnWJy5dV7Ioe99kbx99Q_f7pcqRFK';
         const DEFAULT_NEWSROOM_URL = 'https://news.skbroadband.com/news/articleList.html?sc_section_code=S1N7&view_type=sm';
         const MAIN_REPORTERS = ['김석진', '박철우', '장동원', '박재한'];
+
+        // B tv Busan Coverage Area (7 Districts) & General Web Busan News Benchmark
+        const BTV_COVERED_DISTRICTS = ['강서구', '남구', '동구', '사하구', '사상구', '서구', '수영구'];
+        const WEB_BUSAN_NEWS_BENCHMARK = 64.5; // 일반 웹 검색 부산 관련 뉴스 종합 평균 L-SVI 기준치
+
+        const SV_BASE_UNIT_MANWON = 50;
+        const SV_BASE_UNIT_SCORE = 10;
+        const SV_FORMAT_MULTIPLIER = {
+            '리포트': 2.0,
+            'ST대담': 2.0,
+            '출연': 1.5,
+            'WEB': 1.2,
+            '단신': 1.0,
+            '포토뉴스': 0.8
+        };
+        const SV_CATEGORY_MULTIPLIER = {
+            '사건/사고': 1.5,
+            '정치/행정': 1.3,
+            '교육': 1.2,
+            '사회': 1.2,
+            '경제': 1.1,
+            '문화/생활': 1.0,
+            '인물/동정': 1.0,
+            '스포츠': 1.0,
+            '기타': 1.0
+        };
 
         const FORMAT_CONFIG = {
             '단신': { badge: 'bg-slate-100 text-slate-700 border-slate-300', color: '#475569' },
@@ -538,21 +840,6 @@
             '출연': { badge: 'bg-emerald-50 text-emerald-700 border-emerald-200', color: '#059669' }
         };
 
-        let allArticles = [];
-        let filteredArticles = [];
-        let queuedFiles = [];
-
-        if (typeof pdfjsLib !== 'undefined') {
-            pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-        }
-
-        // Chart Instances
-        let trendChartInstance = null;
-        let reporterChartInstance = null;
-        let categoryChartInstance = null;
-        let formatChartInstance = null;
-
-        // Category Styling & Auto-Classification Keywords (1.xls 분류 기준)
         const CATEGORY_CONFIG = {
             '정치/행정': {
                 badge: 'bg-indigo-50 text-indigo-700 border-indigo-200',
@@ -601,23 +888,6 @@
             }
         };
 
-        function normalizeCategoryLabel(rawCat, fallbackText = '') {
-            const val = String(rawCat || '').replace(/\s+/g, '').trim();
-            if (val) {
-                if (val.includes('정치') || val.includes('행정') || val.includes('시정') || val.includes('의회')) return '정치/행정';
-                if (val.includes('경제') || val.includes('산업') || val.includes('금융') || val.includes('부동산')) return '경제';
-                if (val.includes('교육') || val.includes('학교') || val.includes('대학')) return '교육';
-                if (val.includes('사건') || val.includes('사고') || val.includes('범죄') || val.includes('화재')) return '사건/사고';
-                if (val.includes('문화') || val.includes('생활') || val.includes('예술') || val.includes('관광') || val.includes('축제')) return '문화/생활';
-                if (val.includes('스포츠') || val.includes('체육')) return '스포츠';
-                if (val.includes('인물') || val.includes('동정') || val.includes('인터뷰')) return '인물/동정';
-                if (val.includes('사회') || val.includes('복지') || val.includes('안전') || val.includes('환경') || val.includes('교통')) return '사회';
-                if (val === '기타') return '기타';
-            }
-            return detectCategory(fallbackText);
-        }
-
-        // District Detection Rules
         const DISTRICT_RULES = [
             { name: '부산시의회', keys: ['시의회', '브리핑룸', '기자회견'] },
             { name: '부산시교육청', keys: ['교육청', '교육감', '늘봄', '학교', '수능', '교육동요'] },
@@ -640,6 +910,289 @@
             { name: '영도구', keys: ['영도구', '영도', '태종대'] }
         ];
 
+        function normalizeCategoryLabel(rawCat, fallbackText = '') {
+            const val = String(rawCat || '').replace(/\s+/g, '').trim();
+            if (val) {
+                if (val.includes('정치') || val.includes('행정') || val.includes('시정') || val.includes('의회')) return '정치/행정';
+                if (val.includes('경제') || val.includes('산업') || val.includes('금융') || val.includes('부동산')) return '경제';
+                if (val.includes('교육') || val.includes('학교') || val.includes('대학')) return '교육';
+                if (val.includes('사건') || val.includes('사고') || val.includes('범죄') || val.includes('화재')) return '사건/사고';
+                if (val.includes('문화') || val.includes('생활') || val.includes('예술') || val.includes('관광') || val.includes('축제')) return '문화/생활';
+                if (val.includes('스포츠') || val.includes('체육')) return '스포츠';
+                if (val.includes('인물') || val.includes('동정') || val.includes('인터뷰')) return '인물/동정';
+                if (val.includes('사회') || val.includes('복지') || val.includes('안전') || val.includes('환경') || val.includes('교통')) return '사회';
+                if (val === '기타') return '기타';
+            }
+            return detectCategory(fallbackText);
+        }
+
+        let supabaseClient = null;
+        let selectedDbMonth = 'ALL';
+        let allArticles = [];
+        let filteredArticles = [];
+        let queuedFiles = [];
+
+        if (typeof pdfjsLib !== 'undefined') {
+            pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        }
+
+        // Chart Instances
+        let trendChartInstance = null;
+        let reporterChartInstance = null;
+        let categoryChartInstance = null;
+        let formatChartInstance = null;
+
+        // =========================================================================
+        // 1-B. SUPABASE CLOUD DB INTEGRATION FUNCTIONS
+        // =========================================================================
+        function sanitizeSupabaseUrl(rawUrl) {
+            return String(rawUrl || '')
+                .trim()
+                .replace(/\/rest\/v1\/?$/i, '')
+                .replace(/\/+$/, '');
+        }
+
+        function getSavedSupabaseConfig() {
+            try {
+                const raw = localStorage.getItem(SB_CONFIG_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (parsed && parsed.url && parsed.key) {
+                        return { url: sanitizeSupabaseUrl(parsed.url), key: parsed.key };
+                    }
+                }
+            } catch (_) {}
+            return { url: DEFAULT_SB_URL, key: DEFAULT_SB_KEY };
+        }
+
+        function initSupabaseClient() {
+            const cfg = getSavedSupabaseConfig();
+            if (cfg && cfg.url && cfg.key && typeof window.supabase !== 'undefined') {
+                try {
+                    supabaseClient = window.supabase.createClient(cfg.url, cfg.key);
+                    updateSupabaseStatusUI(true);
+                    return true;
+                } catch (e) {
+                    console.error('Supabase init error:', e);
+                }
+            }
+            supabaseClient = null;
+            updateSupabaseStatusUI(false);
+            return false;
+        }
+
+        function updateSupabaseStatusUI(connected) {
+            const dot = document.getElementById('sb-status-dot');
+            const label = document.getElementById('sb-btn-label');
+            const syncBtn = document.getElementById('btn-sb-sync');
+            const delBtn = document.getElementById('btn-sb-delete-month');
+            if (dot) {
+                dot.className = connected
+                    ? 'w-2 h-2 rounded-full bg-emerald-500 ml-1.5'
+                    : 'w-2 h-2 rounded-full bg-slate-400 ml-1.5';
+                dot.title = connected ? 'Supabase 클라우드 DB 연결됨' : 'Supabase 미연결 (로컬 저장 모드)';
+            }
+            if (label) label.textContent = connected ? 'DB 연결됨' : 'DB 연결';
+            if (syncBtn) syncBtn.classList.toggle('hidden', !connected);
+            if (delBtn) delBtn.classList.toggle('hidden', !connected || selectedDbMonth === 'ALL');
+        }
+
+        function openSupabaseModal() {
+            const cfg = getSavedSupabaseConfig();
+            const urlInput = document.getElementById('sb-url-input');
+            const keyInput = document.getElementById('sb-key-input');
+            if (urlInput) urlInput.value = cfg?.url || '';
+            if (keyInput) keyInput.value = cfg?.key || '';
+            openModal('supabase-modal');
+        }
+
+        async function handleSaveSupabaseConfig(e) {
+            e.preventDefault();
+            const url = sanitizeSupabaseUrl(document.getElementById('sb-url-input').value);
+            const key = document.getElementById('sb-key-input').value.trim();
+            if (!url || !key) return;
+
+            localStorage.setItem(SB_CONFIG_KEY, JSON.stringify({ url, key }));
+            if (initSupabaseClient()) {
+                closeModal('supabase-modal');
+                await refreshSupabaseMonthList();
+                await fetchArticlesFromSupabase(true);
+            } else {
+                showToast('Supabase 클라이언트 초기화에 실패했습니다. URL과 Key를 확인하세요.', 'error');
+            }
+        }
+
+        function disconnectSupabase() {
+            localStorage.removeItem(SB_CONFIG_KEY);
+            supabaseClient = null;
+            selectedDbMonth = 'ALL';
+            updateSupabaseStatusUI(false);
+            closeModal('supabase-modal');
+            loadArticlesFromStorage();
+            populateFilterOptions();
+            applyFilters();
+            showToast('Supabase DB 연결이 해제되었습니다.', 'info');
+        }
+
+        async function refreshSupabaseMonthList() {
+            const select = document.getElementById('sb-month-select');
+            if (!select) return;
+
+            const monthSet = new Set();
+            allArticles.forEach(a => {
+                if (a.date && a.date.length >= 7) monthSet.add(a.date.slice(0, 7));
+            });
+
+            if (supabaseClient) {
+                try {
+                    const { data, error } = await supabaseClient
+                        .from('busan_articles')
+                        .select('report_month');
+                    if (!error && Array.isArray(data)) {
+                        data.forEach(r => {
+                            if (r.report_month) monthSet.add(r.report_month);
+                        });
+                    }
+                } catch (err) {
+                    console.warn('Month list fetch warning:', err);
+                }
+            }
+
+            const months = [...monthSet].sort((a, b) => b.localeCompare(a));
+            select.innerHTML = '<option value="ALL">전체 누적 DB</option>';
+            months.forEach(m => {
+                const opt = document.createElement('option');
+                opt.value = m;
+                opt.textContent = `${m}월 DB`;
+                select.appendChild(opt);
+            });
+            if (months.includes(selectedDbMonth)) {
+                select.value = selectedDbMonth;
+            } else {
+                selectedDbMonth = 'ALL';
+                select.value = 'ALL';
+            }
+            updateSupabaseStatusUI(Boolean(supabaseClient));
+        }
+
+        async function handleMonthSelectChange() {
+            const select = document.getElementById('sb-month-select');
+            selectedDbMonth = select ? select.value : 'ALL';
+            updateSupabaseStatusUI(Boolean(supabaseClient));
+            if (supabaseClient) {
+                await fetchArticlesFromSupabase(true);
+            } else {
+                loadArticlesFromStorage();
+                if (selectedDbMonth !== 'ALL') {
+                    allArticles = allArticles.filter(a => (a.date || '').startsWith(selectedDbMonth));
+                }
+                populateFilterOptions();
+                resetFilters();
+            }
+        }
+
+        async function fetchArticlesFromSupabase(notify = false) {
+            if (!supabaseClient) return false;
+            try {
+                let query = supabaseClient
+                    .from('busan_articles')
+                    .select('*')
+                    .order('date', { ascending: false });
+
+                if (selectedDbMonth !== 'ALL') {
+                    query = query.eq('report_month', selectedDbMonth);
+                }
+
+                const { data, error } = await query;
+                if (error) throw error;
+
+                const normalized = reclassifyExistingReporters((data || []).map(row => ({
+                    id: row.id,
+                    title: row.title,
+                    reporter: row.reporter,
+                    date: row.date,
+                    format: row.format || '단신',
+                    category: row.category || '사회',
+                    district: row.district || '부산시 전역',
+                    summary: row.summary || row.title,
+                    url: row.url || DEFAULT_NEWSROOM_URL
+                })));
+
+                allArticles = normalized;
+                saveArticlesToStorage();
+                await refreshSupabaseMonthList();
+                populateFilterOptions();
+                applyFilters();
+
+                const badgeEl = document.getElementById('uploaded-file-badge');
+                if (badgeEl) {
+                    const scopeText = selectedDbMonth === 'ALL' ? '전체 누적 DB' : `${selectedDbMonth}월 DB`;
+                    badgeEl.textContent = `Supabase ${scopeText} (${allArticles.length}건)`;
+                    badgeEl.className = 'text-xs text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200';
+                }
+                if (notify) {
+                    showToast(`Supabase에서 ${allArticles.length}건의 기사를 불러왔습니다.`, 'success');
+                }
+                return true;
+            } catch (err) {
+                console.warn('Supabase fetch notice:', err.message);
+                if (notify) {
+                    showToast(`Supabase 조회 안내: ${err.message} (테이블 생성 여부를 확인하세요)`, 'error');
+                }
+                return false;
+            }
+        }
+
+        async function upsertArticlesToSupabase(articles) {
+            if (!supabaseClient || !Array.isArray(articles) || articles.length === 0) return false;
+            try {
+                const payload = articles.map(a => ({
+                    id: String(a.id),
+                    report_month: (a.date || getTodayStr()).slice(0, 7),
+                    date: a.date || getTodayStr(),
+                    format: a.format || '단신',
+                    category: a.category || '사회',
+                    district: a.district || '부산시 전역',
+                    title: a.title,
+                    reporter: formatReporterLabel(a.reporter),
+                    summary: a.summary || a.title,
+                    url: a.url || DEFAULT_NEWSROOM_URL
+                }));
+
+                const { error } = await supabaseClient
+                    .from('busan_articles')
+                    .upsert(payload, { onConflict: 'date,title', ignoreDuplicates: false });
+
+                if (error) throw error;
+                await refreshSupabaseMonthList();
+                return true;
+            } catch (err) {
+                console.warn('Supabase upsert warning:', err.message);
+                showToast(`Supabase 저장 실패: ${err.message}`, 'error');
+                return false;
+            }
+        }
+
+        async function deleteSelectedMonthFromSupabase() {
+            if (!supabaseClient || selectedDbMonth === 'ALL') return;
+            if (!confirm(`Supabase DB에서 [${selectedDbMonth}월] 기사 데이터를 모두 삭제하시겠습니까?`)) return;
+
+            try {
+                const { error } = await supabaseClient
+                    .from('busan_articles')
+                    .delete()
+                    .eq('report_month', selectedDbMonth);
+                if (error) throw error;
+
+                showToast(`${selectedDbMonth}월 데이터가 Supabase DB에서 삭제되었습니다.`, 'info');
+                selectedDbMonth = 'ALL';
+                await refreshSupabaseMonthList();
+                await fetchArticlesFromSupabase(false);
+            } catch (err) {
+                showToast(`월별 데이터 삭제 오류: ${err.message}`, 'error');
+            }
+        }
+
         // =========================================================================
         // 2. MULTI-FILE (PDF & EXCEL) UPLOAD & PARSING ENGINE
         // =========================================================================
@@ -649,32 +1202,9 @@
             const dz = document.getElementById('excel-dropzone');
             if (!dz) return;
             if (active) {
-                dz.classList.add('border-red-500', 'bg-red-50/50', 'ring-4', 'ring-red-500/10');
+                dz.classList.add('border-red-500', 'bg-red-50/60', 'ring-4', 'ring-red-500/15');
             } else {
-                dz.classList.remove('border-red-500', 'bg-red-50/50', 'ring-4', 'ring-red-500/10');
-            }
-        }
-
-        function handleDragEnter(e) {
-            e.preventDefault();
-            e.stopPropagation();
-            dragDepth++;
-            setDropzoneHighlight(true);
-        }
-
-        function handleDragOver(e) {
-            e.preventDefault();
-            e.stopPropagation();
-            if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
-            setDropzoneHighlight(true);
-        }
-
-        function handleDragLeave(e) {
-            e.preventDefault();
-            e.stopPropagation();
-            dragDepth = Math.max(0, dragDepth - 1);
-            if (dragDepth === 0) {
-                setDropzoneHighlight(false);
+                dz.classList.remove('border-red-500', 'bg-red-50/60', 'ring-4', 'ring-red-500/15');
             }
         }
 
@@ -682,62 +1212,72 @@
             const dt = e.dataTransfer;
             if (!dt) return [];
             const collected = [];
+            const seenKeys = new Set();
+
+            const pushUnique = (f) => {
+                if (!f) return;
+                const key = `${f.name}_${f.size}_${f.lastModified}`;
+                if (!seenKeys.has(key)) {
+                    seenKeys.add(key);
+                    collected.push(f);
+                }
+            };
+
             if (dt.files && dt.files.length > 0) {
                 for (let i = 0; i < dt.files.length; i++) {
-                    if (dt.files[i]) collected.push(dt.files[i]);
+                    pushUnique(dt.files[i]);
                 }
             }
-            if (collected.length === 0 && dt.items && dt.items.length > 0) {
+            if (dt.items && dt.items.length > 0) {
                 for (let i = 0; i < dt.items.length; i++) {
-                    if (dt.items[i].kind === 'file') {
-                        const f = dt.items[i].getAsFile();
-                        if (f) collected.push(f);
+                    const item = dt.items[i];
+                    if (item && item.kind === 'file' && typeof item.getAsFile === 'function') {
+                        pushUnique(item.getAsFile());
                     }
                 }
             }
             return collected;
         }
 
-        function handleFileDrop(e) {
-            e.preventDefault();
-            e.stopPropagation();
-            dragDepth = 0;
-            setDropzoneHighlight(false);
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+            window.addEventListener(eventName, (e) => {
+                if (e.target && e.target.id === 'multi-file-input') {
+                    if (eventName === 'dragenter' || eventName === 'dragover') {
+                        setDropzoneHighlight(true);
+                    } else {
+                        dragDepth = 0;
+                        setDropzoneHighlight(false);
+                    }
+                    return;
+                }
 
-            const files = extractFilesFromDropEvent(e);
-            if (files.length > 0) {
-                enqueueFiles(files);
-            } else {
-                showToast('파일을 인식하지 못했습니다. 드롭 영역을 클릭하여 파일을 직접 선택해 주세요.', 'info');
-            }
-        }
+                e.preventDefault();
+                e.stopPropagation();
 
-        // Prevent browser from opening dropped files anywhere on the page
-        document.addEventListener('dragover', (e) => {
-            e.preventDefault();
-            if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
-        }, false);
-
-        document.addEventListener('dragleave', (e) => {
-            if (e.clientX === 0 && e.clientY === 0) {
-                dragDepth = 0;
-                setDropzoneHighlight(false);
-            }
-        }, false);
-
-        document.addEventListener('drop', (e) => {
-            e.preventDefault();
-            dragDepth = 0;
-            setDropzoneHighlight(false);
-
-            const dz = document.getElementById('excel-dropzone');
-            if (dz && dz.contains(e.target)) return;
-
-            const files = extractFilesFromDropEvent(e);
-            if (files.length > 0) {
-                enqueueFiles(files);
-            }
-        }, false);
+                if (eventName === 'dragenter') {
+                    dragDepth++;
+                    setDropzoneHighlight(true);
+                } else if (eventName === 'dragover') {
+                    if (e.dataTransfer) {
+                        try { e.dataTransfer.dropEffect = 'copy'; } catch (_) {}
+                    }
+                    setDropzoneHighlight(true);
+                } else if (eventName === 'dragleave') {
+                    dragDepth = Math.max(0, dragDepth - 1);
+                    if (dragDepth === 0 || (e.clientX === 0 && e.clientY === 0)) {
+                        dragDepth = 0;
+                        setDropzoneHighlight(false);
+                    }
+                } else if (eventName === 'drop') {
+                    dragDepth = 0;
+                    setDropzoneHighlight(false);
+                    const files = extractFilesFromDropEvent(e);
+                    if (files.length > 0) {
+                        enqueueFiles(files);
+                    }
+                }
+            }, true);
+        });
 
         function handleMultiFileSelect(e) {
             const files = Array.from(e.target.files || []);
@@ -808,7 +1348,7 @@
                     </span>
                 `;
             }).join('');
-            lucide.createIcons();
+            if (typeof lucide !== 'undefined') lucide.createIcons();
         }
 
         function normalizeExcelDate(val) {
@@ -854,7 +1394,6 @@
         }
 
         function extractReporterFromRow(row) {
-            // 1. 우선 '기자' 관련 컬럼 헤더에서 추출 (공백/특수문자 제거 후 비교)
             const byHeader = pickColumnValue(row, [
                 '기자', '취재기자', '기자명', '담당기자', '작성자', '기자탭', '기자별', '담당', '바이라인', '취재', 'reporter', 'author', 'byline'
             ]);
@@ -863,7 +1402,6 @@
                 if (matchedHeader) return matchedHeader;
             }
 
-            // 2. 행 내 모든 셀 값 전체에서 4명 기자 이름 탐색 (공백·괄호·슬래시 포함 대응)
             for (const val of Object.values(row)) {
                 const rawCell = String(val ?? '').trim();
                 if (!rawCell) continue;
@@ -871,7 +1409,6 @@
                 if (matched) return matched;
             }
 
-            // 3. 다른 셀 값에 'OOO 기자' 패턴이 있는 경우 기타로 분류
             for (const val of Object.values(row)) {
                 const compactCell = String(val ?? '').replace(/\s+/g, '');
                 if (/^[가-힣]{2,4}(기자|국장|팀장|부장|특파원)$/.test(compactCell)) {
@@ -908,14 +1445,12 @@
             const workbook = XLSX.read(data, { type: 'array' });
             const parsed = [];
 
-            // 모든 시트 순회 (시트 이름이 기자명인 경우에도 자동 활용)
             workbook.SheetNames.forEach((sheetName, sIdx) => {
                 const worksheet = workbook.Sheets[sheetName];
                 fillWorksheetMergedCells(worksheet);
                 const matrix = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '' });
                 if (!matrix || matrix.length === 0) return;
 
-                // 헤더 행 자동 탐지 (상위 10행 중 '제목' 또는 '기자' 키워드가 있는 행)
                 let headerRowIdx = 0;
                 for (let r = 0; r < Math.min(10, matrix.length); r++) {
                     const rowStr = (matrix[r] || []).map(c => String(c).replace(/\s+/g, '')).join(' ');
@@ -928,12 +1463,10 @@
                 const rows = XLSX.utils.sheet_to_json(worksheet, { range: headerRowIdx, defval: '' });
                 const sheetReporter = findMainReporterInText(sheetName);
 
-                // 병합 셀 및 그룹 블록 대응: 위 행의 기자명과 날짜를 아래 빈 행으로 이어받기 (Forward-fill)
                 let lastKnownReporter = sheetReporter;
                 let lastKnownDate = '';
 
                 rows.forEach((row, idx) => {
-                    // 행 전체 텍스트에서 상단 구분 헤더(예: "■ 김석진 기자") 감지
                     const rowValues = Object.values(row).map(v => String(v ?? '').trim()).filter(Boolean);
                     if (rowValues.length === 1) {
                         const sectionRep = findMainReporterInText(rowValues[0]);
@@ -1015,7 +1548,6 @@
                 const content = await page.getTextContent();
                 const items = (content.items || []).filter(it => it.str && it.str.trim());
 
-                // Y좌표(위→아래) 내림차순, 같은 줄(±6px) 내 X좌표(왼→오른) 오름차순 정렬
                 const buckets = [];
                 items.forEach(item => {
                     const x = item.transform?.[4] || 0;
@@ -1047,7 +1579,6 @@
                 if (line.length < 2) continue;
                 if (/^(전체|기사목록|제목형|요약형|포토형|유튜브|상세검색|더보기|최신기사|많이 본 기사|Copyright|SK브로드밴드|지역\s*기자\s*이관형태)/i.test(line)) continue;
 
-                // 단독 기자 탭/섹션 헤더 줄 감지 (예: "김석진 기자", "김석진", "[김석진]")
                 const standaloneRep = findMainReporterInText(line);
                 if (standaloneRep && line.replace(/\s+/g, '').length <= 14) {
                     stickyPdfReporter = standaloneRep;
@@ -1056,7 +1587,6 @@
 
                 if (line.length < 8) continue;
 
-                // 백데이터 표 형식("부산보도국-부산 | 박재한 | 데스킹완료 | 단신 | 제목 | 일시...") 우선 처리
                 const isBackdataRow = line.includes('부산보도국') || /(데스킹완료|데스킹요청)/.test(line);
                 if (isBackdataRow) {
                     const fmtMatch = line.match(formatRegex);
@@ -1064,9 +1594,7 @@
                     const dateMatches = line.match(/20\d{2}[-./]\d{1,2}[-./]\d{1,2}/g);
                     const date = normalizeExcelDate(dateMatches ? dateMatches[0] : getTodayStr());
 
-                    // 앞부분 메타 토큰(부산보도국-부산, 기자명, 데스킹상태, 형식) 제거 후 제목 추출
                     let headPart = line.split(/20\d{2}[-./]\d{1,2}[-./]\d{1,2}/)[0] || line;
-                    // 앞쪽 기자 이름 토큰 추출 (4명 외 작성자는 모두 기타로 통합)
                     const leadRepMatch = headPart.trim().match(/^(?:부산보도국(?:\s*-\s*부산)?\s*)?(김석진|박철우|장동원|박재한)\b/);
                     const otherLeadRepMatch = !leadRepMatch ? headPart.trim().match(/^(?:부산보도국(?:\s*-\s*부산)?\s*)?([가-힣]{2,4})\b/) : null;
                     const rowRep = leadRepMatch
@@ -1078,7 +1606,6 @@
                         headPart = headPart.replace(otherLeadRepMatch[0], ' ');
                     }
 
-                    // 남은 뒷부분 수정자/데스크 이름 및 시간 조각 정리
                     let extractedTitle = headPart
                         .replace(/부산보도국(?:\s*-\s*부산)?/g, ' ')
                         .replace(/\b(?:데스킹완료|데스킹요청|이관완료|송출완료|승인완료|작성중)\b/g, ' ')
@@ -1218,6 +1745,7 @@
                 const fileCount = queuedFiles.length;
                 const fileNamesLabel = fileCount === 1 ? queuedFiles[0].name : `${queuedFiles[0].name} 외 ${fileCount - 1}건`;
 
+                let itemsToSync = collected;
                 if (dedupeChecked) {
                     const existingTitles = new Set(allArticles.map(a => a.title.trim()));
                     const batchSeen = new Set();
@@ -1228,6 +1756,7 @@
                         return true;
                     });
                     const skipped = collected.length - uniqueNew.length;
+                    itemsToSync = uniqueNew;
                     allArticles = [...uniqueNew, ...allArticles];
                     showToast(`적용 완료: 신규 ${uniqueNew.length}건 반영 (중복 ${skipped}건 제외 · 총 ${allArticles.length}건)`, 'success');
                 } else {
@@ -1243,6 +1772,12 @@
 
                 clearQueuedFiles();
                 saveArticlesToStorage();
+                if (supabaseClient && itemsToSync.length > 0) {
+                    const synced = await upsertArticlesToSupabase(itemsToSync);
+                    if (synced) {
+                        showToast(`Supabase 클라우드 DB에도 ${itemsToSync.length}건 자동 저장되었습니다.`, 'success');
+                    }
+                }
                 populateFilterOptions();
                 resetFilters();
 
@@ -1268,34 +1803,24 @@
             }
             const sampleRows = [
                 {
-                    '보도일': '2026-10-28',
+                    '보도일': '2026-11-28',
                     '형식': '리포트',
                     '기사제목': "부산시, AI 미래비전 선포... '글로벌 AI 허브' 유치",
                     '취재기자': '김석진 기자',
-                    '분야': '경제·산업',
+                    '종류': '경제',
                     '자치구_출입처': '부산시청',
                     '요약': '부산시 AI 미래비전 선포 및 글로벌 AI 허브 유치 전략',
-                    '링크': 'https://news.skbroadband.com/news/articleList.html?sc_section_code=S1N7&view_type=sm'
+                    '링크': DEFAULT_NEWSROOM_URL
                 },
                 {
-                    '보도일': '2026-10-28',
+                    '보도일': '2026-11-28',
                     '형식': '포토뉴스',
                     '기사제목': '[포토] 동서대 학생회, 주례2동에 김치 기탁',
-                    '취재기자': '정민호 기자',
-                    '분야': '문화·복지',
+                    '취재기자': '기타',
+                    '종류': '사회',
                     '자치구_출입처': '사상구',
                     '요약': '동서대 학생회 주례2동 취약계층 김치 기탁 포토뉴스',
-                    '링크': 'https://news.skbroadband.com/news/articleList.html?sc_section_code=S1N7&view_type=sm'
-                },
-                {
-                    '보도일': '2026-10-28',
-                    '형식': 'WEB',
-                    '기사제목': '부산시, 글로벌 AI 허브 유치 전략 발표(WEB)',
-                    '취재기자': '김석진 기자',
-                    '분야': '',
-                    '자치구_출입처': '',
-                    '요약': '형식(단신/리포트/포토뉴스/WEB/ST대담/출연) 및 분야·자치구 자동 분류 지원',
-                    '링크': 'https://news.skbroadband.com/news/articleList.html?sc_section_code=S1N7&view_type=sm'
+                    '링크': DEFAULT_NEWSROOM_URL
                 }
             ];
             const ws = XLSX.utils.json_to_sheet(sampleRows);
@@ -1325,9 +1850,7 @@
         function cleanArticleTitle(rawTitle) {
             if (!rawTitle) return '';
             let cleaned = String(rawTitle).trim();
-            // "부산보도국-부산 [기자명] 데스킹완료 [형식]" 전체 머리말 패턴 일괄 제거
             cleaned = cleaned.replace(/^(?:부산보도국(?:\s*-\s*부산)?\s*)?(?:[가-힣]{2,4}\s+)?(?:데스킹완료|데스킹요청|이관완료|송출완료|승인완료|작성중)\s*(?:단신|리포트|포토뉴스|ST대담|출연|WEB)?\s*/i, '');
-            // 개별 잔여 메타 토큰(부서명, 기자명 접두, 이관상태, 앞뒤 형식 라벨, 시각, 말미 작성자/데스크명) 제거
             cleaned = cleaned
                 .replace(/부산보도국(?:\s*-\s*부산)?/g, ' ')
                 .replace(/^(?:김석진|박철우|장동원|박재한|정민호|임재희|김희수|백서연|이세은|박동욱|김관식)\s+/g, ' ')
@@ -1336,9 +1859,7 @@
                 .replace(/\b\d{4}[-./]\d{1,2}[-./]\d{1,2}(?:\s+\d{2}:\d{2}(?::\d{2})?)?\b/g, ' ')
                 .replace(/\b\d{2}:\d{2}(?::\d{2})?\b/g, ' ')
                 .replace(/\s+(?:김희수|김석진|박철우|장동원|박재한|정민호|임재희|백서연|이세은|박동욱|김관식)\s*$/g, '');
-            // 앞쪽 데스킹 및 말머리 표기([데스킹], (데스킹), [THE 영상], [단독], [속보], 데스킹: 등) 제거
             cleaned = cleaned.replace(/^(?:\[[^\]]*(?:데스킹|영상|단독|속보|현장|기획|리포트|인터뷰|뉴스|브리핑)[^\]]*\]|\([^\)]*(?:데스킹|영상|단독|속보|현장|기획|리포트|인터뷰)[^\)]*\)|(?:데스킹|단독|속보)\s*[:：\-]\s*)+/gi, '');
-            // 뒤쪽 데스킹 및 형식 꼬리표 제거
             cleaned = cleaned.replace(/(?:\s*(?:\[[^\]]*데스킹[^\]]*\]|\([^\)]*데스킹[^\)]*\)|[-/|]\s*데스킹|\((?:WEB|웹)\)))+$/gi, '');
             cleaned = cleaned.replace(/^[\s|·\-:：/]+|[\s|·\-:：/]+$/g, '').replace(/\s+/g, ' ');
             return cleaned.trim() || String(rawTitle).trim();
@@ -1371,255 +1892,12 @@
             return '부산시 전역';
         }
 
-        // =========================================================================
-        // 4. DEFAULT SAMPLE DATASET (20 items)
-        // =========================================================================
-        function generateSampleArticles() {
-            return [
-                {
-                    id: '243507',
-                    title: '[부산 오늘 기자회견] 11월18일',
-                    reporter: '김석진 기자',
-                    date: '2026-11-18',
-                    format: '단신',
-                    category: '시정·행정',
-                    district: '부산시의회',
-                    summary: '부산시의회 브리핑룸 주요 기자회견 일정 안내',
-                    url: 'https://news.skbroadband.com/news/articleView.html?idxno=243507'
-                },
-                {
-                    id: '243342',
-                    title: "남구 '청년기본소득' 조례 부결… 여야 공방",
-                    reporter: '박철우 기자',
-                    date: '2026-11-16',
-                    format: '리포트',
-                    category: '시정·행정',
-                    district: '남구',
-                    summary: '부산 남구의회 청년기본소득 조례 부결 및 여야 공방 보도',
-                    url: 'https://news.skbroadband.com/news/articleView.html?idxno=243342'
-                },
-                {
-                    id: '243337',
-                    title: '클래식 명반 부산에서…낙동아트센터, 녹음실 변신',
-                    reporter: '장동원 기자',
-                    date: '2026-11-16',
-                    format: '리포트',
-                    category: '문화·복지',
-                    district: '강서구',
-                    summary: '서부산권 첫 클래식 전용극장 낙동아트센터 전문 음원 녹음 시스템 구축',
-                    url: 'https://news.skbroadband.com/news/articleView.html?idxno=243337'
-                },
-                {
-                    id: '243335',
-                    title: '부산시민단체 "지역거점항공사 대책 마련해야"',
-                    reporter: '김석진 기자',
-                    date: '2026-11-16',
-                    format: '단신',
-                    category: '경제·산업',
-                    district: '부산시 전역',
-                    summary: '부울경 11개 시민단체 통합LCC 출범에 따른 에어부산 독립 존치 및 지역거점항공사 확보 촉구',
-                    url: 'https://news.skbroadband.com/news/articleView.html?idxno=243335'
-                },
-                {
-                    id: '243328',
-                    title: '부산 2027년 본예산 19조…미래 대전환',
-                    reporter: '김석진 기자',
-                    date: '2026-11-16',
-                    format: 'WEB',
-                    category: '시정·행정',
-                    district: '부산시청',
-                    summary: '부산시 2027년도 본예산 19조 원 편성 및 미래 대전환 주요 투자 방향',
-                    url: 'https://news.skbroadband.com/news/articleView.html?idxno=243328'
-                },
-                {
-                    id: '243313',
-                    title: "부산 강서구 주민 '생곡소각장 반대' 집회",
-                    reporter: '장동원 기자',
-                    date: '2026-11-16',
-                    format: '단신',
-                    category: '사회·안전',
-                    district: '강서구',
-                    summary: '강서구 주민 집회 및 생곡소각장 전면 백지화 촉구',
-                    url: 'https://news.skbroadband.com/news/articleView.html?idxno=243313'
-                },
-                {
-                    id: '243244',
-                    title: "[포토] 부산 여성문화회관, 20일 '예술의 밤' 개최",
-                    reporter: '기타',
-                    date: '2026-11-16',
-                    format: '포토뉴스',
-                    category: '문화·복지',
-                    district: '동구',
-                    summary: "부산여성문화회관 20일 '예술의 밤' 개최 및 민요판소리 등 공연 안내",
-                    url: 'https://news.skbroadband.com/news/articleView.html?idxno=243244'
-                },
-                {
-                    id: '243210',
-                    title: '더 인터뷰_사상구의회 의장편',
-                    reporter: '기타',
-                    date: '2026-11-13',
-                    format: 'ST대담',
-                    category: '시정·행정',
-                    district: '사상구',
-                    summary: '사상구의회 의장 스튜디오 대담 및 지역 현안 인터뷰',
-                    url: 'https://news.skbroadband.com/news/articleView.html?idxno=243210'
-                },
-                {
-                    id: '243205',
-                    title: '강서구 주민 집회 "생곡소각장 원천 무효"',
-                    reporter: '장동원 기자',
-                    date: '2026-11-13',
-                    format: '리포트',
-                    category: '사회·안전',
-                    district: '강서구',
-                    summary: '부산시 명지소각장 폐쇄 방침 속 강서구 주민들 시청 앞 생곡소각장 백지화 집회',
-                    url: 'https://news.skbroadband.com/news/articleView.html?idxno=243205'
-                },
-                {
-                    id: '243200',
-                    title: '부산 강서구, 통합 LCC 유치 총력',
-                    reporter: '장동원 기자',
-                    date: '2026-11-13',
-                    format: '단신',
-                    category: '경제·산업',
-                    district: '강서구',
-                    summary: '부산 강서구의 통합 저비용항공사(LCC) 본사 유치 총력 대응',
-                    url: 'https://news.skbroadband.com/news/articleView.html?idxno=243200'
-                },
-                {
-                    id: '243195',
-                    title: '[출연] "살 사람은 기다린다".. 고금리에 멈춘 부산 부동산',
-                    reporter: '김석진 기자',
-                    date: '2026-11-13',
-                    format: '출연',
-                    category: '경제·산업',
-                    district: '부산시 전역',
-                    summary: '부산 지역 부동산 시장 동향 및 거래 위축 원인 스튜디오 출연 분석',
-                    url: 'https://news.skbroadband.com/news/articleView.html?idxno=243195'
-                },
-                {
-                    id: '243187',
-                    title: '부산국제의료관광컨벤션 개막…14개국 바이어 참여',
-                    reporter: '김석진 기자',
-                    date: '2026-11-13',
-                    format: '단신',
-                    category: '경제·산업',
-                    district: '해운대구',
-                    summary: '2026 부산국제의료관광컨벤션 개막 및 14개국 해외 바이어 참여',
-                    url: 'https://news.skbroadband.com/news/articleView.html?idxno=243187'
-                },
-                {
-                    id: '243019',
-                    title: "'세계가 부산을 향해… 1분의 추모'",
-                    reporter: '박철우 기자',
-                    date: '2026-11-12',
-                    format: '리포트',
-                    category: '사회·안전',
-                    district: '남구',
-                    summary: '유엔기념공원 턴 투워드 부산 20주년 국제 추모 행사 및 블랙이글스 추모 비행',
-                    url: 'https://news.skbroadband.com/news/articleView.html?idxno=243019'
-                },
-                {
-                    id: '242857',
-                    title: '부산 내년 예산 19조3500억 원…미래 대전환',
-                    reporter: '장동원 기자',
-                    date: '2026-11-10',
-                    format: '단신',
-                    category: '시정·행정',
-                    district: '부산시청',
-                    summary: '부산시 2027년 예산 19조3,500억 원 편성 및 부산형 대중교통 통합패스 도입 추진',
-                    url: 'https://news.skbroadband.com/news/articleView.html?idxno=242857'
-                },
-                {
-                    id: '242676',
-                    title: '부산수학축전 13일 개막…체험부스 86개 운영',
-                    reporter: '박재한 기자',
-                    date: '2026-11-09',
-                    format: '단신',
-                    category: '교육',
-                    district: '해운대구',
-                    summary: '부산수학문화관 주관 2026 부산수학축전 벡스코 개최 및 체험부스 86개 운영',
-                    url: 'https://news.skbroadband.com/news/articleView.html?idxno=242676'
-                },
-                {
-                    id: '242311',
-                    title: '부산 원도심 교육혁신…지역 인재 키운다',
-                    reporter: '박재한 기자',
-                    date: '2026-11-04',
-                    format: '리포트',
-                    category: '교육',
-                    district: '서구·동구',
-                    summary: '부산시·교육청·지역 대학·산업 연계 원도심 교육환경 개선 및 인재 양성',
-                    url: 'https://news.skbroadband.com/news/articleView.html?idxno=242311'
-                },
-                {
-                    id: '242304',
-                    title: "[포토] 광안1동, 겨울철 대비 제설함 점검",
-                    reporter: '기타',
-                    date: '2026-11-04',
-                    format: '포토뉴스',
-                    category: '사회·안전',
-                    district: '수영구',
-                    summary: '수영구 광안1동 겨울철 한파·폭설 대비 제설함 점검 현장 포토',
-                    url: 'https://news.skbroadband.com/news/articleView.html?idxno=242304'
-                },
-                {
-                    id: '242022',
-                    title: "부산 북항 돔 아레나…'5만 석 VS 1만 석'",
-                    reporter: '김석진 기자',
-                    date: '2026-11-02',
-                    format: '리포트',
-                    category: '도시·교통',
-                    district: '동구',
-                    summary: '부산 북항 돔 아레나 건립 규모(5만 석 vs 1만 석) 둘러싼 쟁점 분석',
-                    url: 'https://news.skbroadband.com/news/articleView.html?idxno=242022'
-                },
-                {
-                    id: '241821',
-                    title: "'2026 부산교육동요·합창제' 3일 개막",
-                    reporter: '박재한 기자',
-                    date: '2026-10-30',
-                    format: '단신',
-                    category: '교육',
-                    district: '부산시교육청',
-                    summary: '부산지역 초·중·고 학생들이 참여하는 2026 부산교육동요·합창제 개최 소식',
-                    url: 'https://news.skbroadband.com/news/articleView.html?idxno=241821'
-                },
-                {
-                    id: '241438',
-                    title: '부산 금융중심지 도약… 산업은행 이전이 관건',
-                    reporter: '박철우 기자',
-                    date: '2026-10-27',
-                    format: '리포트',
-                    category: '경제·산업',
-                    district: '남구',
-                    summary: '남구의회 산업은행 문현금융단지 이전 촉구 결의문 채택 및 제2차 공공기관 이전 쟁점',
-                    url: 'https://news.skbroadband.com/news/articleView.html?idxno=241438'
-                }
-            ];
-        }
-
-        function loadDefaultSampleData(notify = false) {
-            allArticles = generateSampleArticles();
-            const badgeEl = document.getElementById('uploaded-file-badge');
-            if (badgeEl) {
-                badgeEl.textContent = '기본 샘플 데이터 (20건)';
-                badgeEl.className = 'text-xs text-slate-500 font-medium';
-            }
-            saveArticlesToStorage();
-            populateFilterOptions();
-            resetFilters();
-            if (notify) {
-                showToast('기본 샘플 기사 20건으로 복원되었습니다.', 'info');
-            }
-        }
-
         function clearAllStoredArticles() {
             allArticles = [];
             saveArticlesToStorage();
             populateFilterOptions();
             resetFilters();
-            showToast('기존 기사 목록을 모두 비웠습니다. 새 파일을 끌어다 놓고 [적용]을 눌러주세요.', 'info');
+            showToast('화면의 기사 목록을 비웠습니다. 새 파일을 끌어다 놓고 [적용]을 눌러주세요.', 'info');
         }
 
         function saveArticlesToStorage() {
@@ -1668,7 +1946,10 @@
         function renderArticleTable() {
             const tbody = document.getElementById('article-table-body');
             const emptyState = document.getElementById('empty-state');
-            document.getElementById('list-count-badge').textContent = `${filteredArticles.length}건`;
+            const badge = document.getElementById('list-count-badge');
+            if (badge) badge.textContent = `${filteredArticles.length}건`;
+
+            if (!tbody || !emptyState) return;
 
             if (filteredArticles.length === 0) {
                 tbody.innerHTML = '';
@@ -1683,8 +1964,8 @@
                 const catStyle = CATEGORY_CONFIG[art.category]?.badge || 'bg-slate-100 text-slate-700 border-slate-200';
                 const displayTitle = cleanArticleTitle(art.title);
                 return `
-                    <tr onclick="openArticleDetail('${art.id}')" class="hover:bg-slate-50/90 transition-colors cursor-pointer group">
-                        <td class="py-3.5 px-4 text-xs font-mono text-slate-500 whitespace-nowrap">${art.date}</td>
+                    <tr onclick="openArticleDetail('${escapeHtml(art.id)}')" class="hover:bg-slate-50/90 transition-colors cursor-pointer group">
+                        <td class="py-3.5 px-4 text-xs font-mono text-slate-500 whitespace-nowrap">${escapeHtml(art.date)}</td>
                         <td class="py-3.5 px-4 whitespace-nowrap">
                             <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold border ${fmtStyle}">
                                 ${escapeHtml(fmt)}
@@ -1692,13 +1973,13 @@
                         </td>
                         <td class="py-3.5 px-4 whitespace-nowrap">
                             <span class="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold border ${catStyle}">
-                                ${art.category}
+                                ${escapeHtml(art.category)}
                             </span>
                         </td>
                         <td class="py-3.5 px-4 whitespace-nowrap">
                             <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs font-medium">
                                 <i data-lucide="map-pin" class="w-3 h-3 text-slate-400"></i>
-                                ${art.district}
+                                ${escapeHtml(art.district)}
                             </span>
                         </td>
                         <td class="py-3.5 px-4">
@@ -1711,10 +1992,10 @@
                         </td>
                         <td class="py-3.5 px-4 text-center whitespace-nowrap" onclick="event.stopPropagation()">
                             <div class="inline-flex items-center gap-1">
-                                <button onclick="openArticleDetail('${art.id}')" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-800 hover:bg-slate-200/60" title="분류 수정">
+                                <button onclick="openArticleDetail('${escapeHtml(art.id)}')" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-800 hover:bg-slate-200/60" title="분류 수정">
                                     <i data-lucide="edit-3" class="w-4 h-4"></i>
                                 </button>
-                                <a href="${art.url}" target="_blank" rel="noopener noreferrer" class="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50" title="원문 사이트 이동">
+                                <a href="${escapeHtml(art.url || DEFAULT_NEWSROOM_URL)}" target="_blank" rel="noopener noreferrer" class="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50" title="원문 사이트 이동">
                                     <i data-lucide="external-link" class="w-4 h-4"></i>
                                 </a>
                             </div>
@@ -1723,7 +2004,7 @@
                 `;
             }).join('');
 
-            lucide.createIcons();
+            if (typeof lucide !== 'undefined') lucide.createIcons();
         }
 
         // =========================================================================
@@ -1750,30 +2031,34 @@
 
         function populateFilterOptions() {
             const repSelect = document.getElementById('filter-reporter');
-            const currentRep = repSelect.value;
-            const presentGroups = new Set(allArticles.map(a => normalizeReporterGroup(a.reporter)));
-            const orderedGroups = [...MAIN_REPORTERS, ...(presentGroups.has('기타') ? ['기타'] : [])];
+            if (repSelect) {
+                const currentRep = repSelect.value;
+                const presentGroups = new Set(allArticles.map(a => normalizeReporterGroup(a.reporter)));
+                const orderedGroups = [...MAIN_REPORTERS, ...(presentGroups.has('기타') ? ['기타'] : [])];
 
-            repSelect.innerHTML = `<option value="ALL">전체 기자 (${orderedGroups.length}개 분류)</option>`;
-            orderedGroups.forEach(group => {
-                const opt = document.createElement('option');
-                opt.value = group;
-                opt.textContent = formatReporterLabel(group);
-                repSelect.appendChild(opt);
-            });
-            if (orderedGroups.includes(currentRep)) repSelect.value = currentRep;
+                repSelect.innerHTML = `<option value="ALL">전체 기자 (${orderedGroups.length}개 분류)</option>`;
+                orderedGroups.forEach(group => {
+                    const opt = document.createElement('option');
+                    opt.value = group;
+                    opt.textContent = formatReporterLabel(group);
+                    repSelect.appendChild(opt);
+                });
+                if (orderedGroups.includes(currentRep)) repSelect.value = currentRep;
+            }
 
             const distSelect = document.getElementById('filter-district');
-            const currentDist = distSelect.value;
-            const districts = [...new Set(allArticles.map(a => a.district))].sort();
-            distSelect.innerHTML = '<option value="ALL">전체</option>';
-            districts.forEach(dist => {
-                const opt = document.createElement('option');
-                opt.value = dist;
-                opt.textContent = dist;
-                distSelect.appendChild(opt);
-            });
-            if (districts.includes(currentDist)) distSelect.value = currentDist;
+            if (distSelect) {
+                const currentDist = distSelect.value;
+                const districts = [...new Set(allArticles.map(a => a.district))].sort();
+                distSelect.innerHTML = '<option value="ALL">전체</option>';
+                districts.forEach(dist => {
+                    const opt = document.createElement('option');
+                    opt.value = dist;
+                    opt.textContent = dist;
+                    distSelect.appendChild(opt);
+                });
+                if (districts.includes(currentDist)) distSelect.value = currentDist;
+            }
         }
 
         function setDatePreset(preset) {
@@ -1787,6 +2072,8 @@
 
             const startEl = document.getElementById('filter-date-start');
             const endEl = document.getElementById('filter-date-end');
+            if (!startEl || !endEl) return;
+
             const latestDateStr = allArticles.length > 0
                 ? [...allArticles].sort((a, b) => b.date.localeCompare(a.date))[0].date
                 : getTodayStr();
@@ -1815,13 +2102,17 @@
         }
 
         function resetFilters() {
-            document.getElementById('filter-date-start').value = '';
-            document.getElementById('filter-date-end').value = '';
-            document.getElementById('filter-reporter').value = 'ALL';
-            document.getElementById('filter-format').value = 'ALL';
-            document.getElementById('filter-category').value = 'ALL';
-            document.getElementById('filter-district').value = 'ALL';
-            document.getElementById('filter-keyword').value = '';
+            const setVal = (id, val) => {
+                const el = document.getElementById(id);
+                if (el) el.value = val;
+            };
+            setVal('filter-date-start', '');
+            setVal('filter-date-end', '');
+            setVal('filter-reporter', 'ALL');
+            setVal('filter-format', 'ALL');
+            setVal('filter-category', 'ALL');
+            setVal('filter-district', 'ALL');
+            setVal('filter-keyword', '');
 
             document.querySelectorAll('.preset-btn').forEach(btn => {
                 if (btn.dataset.preset === 'all') {
@@ -1843,19 +2134,21 @@
         }
 
         function applyFilters() {
-            const startDate = document.getElementById('filter-date-start').value;
-            const endDate = document.getElementById('filter-date-end').value;
-            const reporter = document.getElementById('filter-reporter').value;
-            const format = document.getElementById('filter-format').value;
-            const category = document.getElementById('filter-category').value;
-            const district = document.getElementById('filter-district').value;
-            const keyword = document.getElementById('filter-keyword').value.trim().toLowerCase();
-            const sortBy = document.getElementById('sort-select').value;
+            const startDate = document.getElementById('filter-date-start')?.value || '';
+            const endDate = document.getElementById('filter-date-end')?.value || '';
+            const reporter = document.getElementById('filter-reporter')?.value || 'ALL';
+            const format = document.getElementById('filter-format')?.value || 'ALL';
+            const category = document.getElementById('filter-category')?.value || 'ALL';
+            const district = document.getElementById('filter-district')?.value || 'ALL';
+            const keyword = (document.getElementById('filter-keyword')?.value || '').trim().toLowerCase();
+            const sortBy = document.getElementById('sort-select')?.value || 'date-desc';
 
             const hasFilter = startDate || endDate || reporter !== 'ALL' || format !== 'ALL' || category !== 'ALL' || district !== 'ALL' || keyword !== '';
             const badge = document.getElementById('active-filter-badge');
-            if (hasFilter) badge.classList.remove('hidden');
-            else badge.classList.add('hidden');
+            if (badge) {
+                if (hasFilter) badge.classList.remove('hidden');
+                else badge.classList.add('hidden');
+            }
 
             filteredArticles = allArticles.filter(art => {
                 if (startDate && art.date < startDate) return false;
@@ -1884,10 +2177,214 @@
         }
 
         // =========================================================================
-        // 7. DASHBOARD ANALYTICS, CHARTS & TABLE RENDERING
+        // 7. DASHBOARD ANALYTICS, SOCIAL VALUE (SV), CHARTS & TABLE RENDERING
         // =========================================================================
+        function toggleSvFormulaGuide() {
+            const el = document.getElementById('sv-formula-guide');
+            if (el) el.classList.toggle('hidden');
+        }
+
+        function getArticleSvPoints(art) {
+            const fmtMult = SV_FORMAT_MULTIPLIER[art.format || '단신'] || 1.0;
+            const catMult = SV_CATEGORY_MULTIPLIER[art.category || '사회'] || 1.0;
+            return Math.round(SV_BASE_UNIT_SCORE * fmtMult * catMult);
+        }
+
+        function calculateSocialValueMetrics(articles) {
+            const total = articles.length;
+            if (total === 0) {
+                return {
+                    totalScore: 0,
+                    gradeText: '데이터 대기',
+                    gradeClass: 'bg-slate-100 text-slate-600',
+                    totalMoneyManwon: 0,
+                    avgMoneyManwon: 0,
+                    inDepthPct: 0,
+                    coveredDistricts: [],
+                    coveragePct: 0,
+                    dim1: { score: 0, max: 25, count: 0 },
+                    dim2: { score: 0, max: 25, count: 0 },
+                    dim3: { score: 0, max: 25, count: 0 },
+                    dim4: { score: 0, max: 15, count: 0 },
+                    dim5: { score: 0, max: 10, count: 0 }
+                };
+            }
+
+            let totalMoneyManwon = 0;
+            let localDistrictArticles = 0;
+            let safetyArticles = 0;
+            let watchdogArticles = 0;
+            let welfareEduArticles = 0;
+            let digitalAccessArticles = 0;
+            let inDepthCount = 0;
+            const coveredDistrictSet = new Set();
+
+            articles.forEach(art => {
+                const fmt = art.format || '단신';
+                const cat = art.category || '사회';
+                const dist = art.district || '부산시 전역';
+                const text = `${art.title || ''} ${art.summary || ''}`;
+
+                const fmtMult = SV_FORMAT_MULTIPLIER[fmt] || 1.0;
+                const catMult = SV_CATEGORY_MULTIPLIER[cat] || 1.0;
+                totalMoneyManwon += SV_BASE_UNIT_MANWON * fmtMult * catMult;
+
+                if (['리포트', 'ST대담', '출연'].includes(fmt)) inDepthCount++;
+
+                const matchedDistricts = BTV_COVERED_DISTRICTS.filter(d => dist.includes(d) || text.includes(d.replace(/구$/, '')));
+                if (matchedDistricts.length > 0) {
+                    matchedDistricts.forEach(d => coveredDistrictSet.add(d));
+                    localDistrictArticles++;
+                } else if (!['부산시 전역', '부산시청'].includes(dist)) {
+                    localDistrictArticles++;
+                }
+
+                if (cat === '사건/사고' || /(태풍|침수|폭염|한파|화재|소방|안전|재난|단속|점검|교통|도로|단수|정전|붕괴|대피|감염|방역)/.test(text)) {
+                    safetyArticles++;
+                }
+
+                if (['리포트', 'ST대담', '출연'].includes(fmt) || cat === '정치/행정' || /(예산|조례|의회|감사|집회|촉구|쟁점|분석|검증|현안|공방|유치|대책)/.test(text)) {
+                    watchdogArticles++;
+                }
+
+                if (cat === '교육' || /(복지|어르신|청년|아동|보육|돌봄|늘봄|장애인|취약|나눔|기탁|봉사|의료|병원|전통시장|소상공인|일자리)/.test(text)) {
+                    welfareEduArticles++;
+                }
+
+                if (['WEB', '포토뉴스', '출연'].includes(fmt)) {
+                    digitalAccessArticles++;
+                }
+            });
+
+            const coveredDistricts = [...coveredDistrictSet].sort();
+            const coveragePct = Math.round((coveredDistricts.length / BTV_COVERED_DISTRICTS.length) * 100);
+
+            const localRatio = localDistrictArticles / total;
+            const dim1Score = Math.min(25, Number(((coveragePct / 100) * 12 + Math.min(1, localRatio / 0.55) * 13).toFixed(1)));
+
+            const safetyRatio = safetyArticles / total;
+            const dim2Score = Math.min(25, Number((Math.min(1, safetyRatio / 0.25) * 25).toFixed(1)));
+
+            const watchdogRatio = watchdogArticles / total;
+            const dim3Score = Math.min(25, Number((Math.min(1, watchdogRatio / 0.45) * 25).toFixed(1)));
+
+            const welfareRatio = welfareEduArticles / total;
+            const dim4Score = Math.min(15, Number((Math.min(1, welfareRatio / 0.30) * 15).toFixed(1)));
+
+            const digitalRatio = digitalAccessArticles / total;
+            const dim5Score = Math.min(10, Number((Math.min(1, digitalRatio / 0.25) * 10).toFixed(1)));
+
+            const totalScore = Number((dim1Score + dim2Score + dim3Score + dim4Score + dim5Score).toFixed(1));
+
+            let gradeText = '보통 (C)';
+            let gradeClass = 'bg-slate-100 text-slate-700 border border-slate-200';
+            if (totalScore >= 85) {
+                gradeText = '최우수 공익보도 (S)';
+                gradeClass = 'bg-indigo-100 text-indigo-800 border border-indigo-200';
+            } else if (totalScore >= 70) {
+                gradeText = '우수 지역밀착 (A)';
+                gradeClass = 'bg-emerald-100 text-emerald-800 border border-emerald-200';
+            } else if (totalScore >= 55) {
+                gradeText = '양호 (B)';
+                gradeClass = 'bg-amber-100 text-amber-800 border border-amber-200';
+            }
+
+            return {
+                totalScore,
+                gradeText,
+                gradeClass,
+                totalMoneyManwon: Math.round(totalMoneyManwon),
+                avgMoneyManwon: Math.round(totalMoneyManwon / total),
+                inDepthPct: Math.round((inDepthCount / total) * 100),
+                coveredDistricts,
+                coveragePct,
+                dim1: { score: dim1Score, max: 25, count: localDistrictArticles },
+                dim2: { score: dim2Score, max: 25, count: safetyArticles },
+                dim3: { score: dim3Score, max: 25, count: watchdogArticles },
+                dim4: { score: dim4Score, max: 15, count: welfareEduArticles },
+                dim5: { score: dim5Score, max: 10, count: digitalAccessArticles }
+            };
+        }
+
+        function updateSocialValueUI() {
+            const sv = calculateSocialValueMetrics(filteredArticles);
+            const setText = (id, txt) => {
+                const el = document.getElementById(id);
+                if (el) el.textContent = txt;
+            };
+            const setWidth = (id, pct) => {
+                const el = document.getElementById(id);
+                if (el) el.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+            };
+
+            setText('sv-total-score', sv.totalScore.toFixed(1));
+            setText('sv-web-benchmark-score', WEB_BUSAN_NEWS_BENCHMARK.toFixed(1));
+
+            const gradeBadge = document.getElementById('sv-grade-badge');
+            if (gradeBadge) {
+                gradeBadge.textContent = sv.gradeText;
+                gradeBadge.className = `text-xs font-bold px-2.5 py-0.5 rounded-full ${sv.gradeClass}`;
+            }
+
+            if (filteredArticles.length === 0) {
+                setText('sv-benchmark-diff-badge', '비교 대기');
+                setText('sv-compare-summary', '일반 웹 부산뉴스 대비 공익성·지역밀착 우위 분석');
+                setText('sv-compare-ratio', '-');
+                setWidth('sv-btv-compare-bar', 0);
+
+                setText('sv-money-score', '0');
+                setText('sv-money-sub-amount', '(환산 0만 원)');
+                setText('sv-money-desc', '기사당 평균: 0.0점 (0만 원) · 심층보도 비중 0%');
+            } else {
+                const diff = Number((sv.totalScore - WEB_BUSAN_NEWS_BENCHMARK).toFixed(1));
+                const diffSign = diff >= 0 ? `+${diff.toFixed(1)}` : `${diff.toFixed(1)}`;
+                const relPct = Math.round((sv.totalScore / WEB_BUSAN_NEWS_BENCHMARK) * 100);
+
+                setText('sv-benchmark-diff-badge', diff >= 0 ? `일반 웹 대비 ${diffSign}점 우위` : `일반 웹 대비 ${diffSign}점`);
+                setText('sv-compare-summary', diff >= 0
+                    ? `일반 웹 부산뉴스(${WEB_BUSAN_NEWS_BENCHMARK}점) 대비 지역밀착·심층성 우수`
+                    : `일반 웹 부산뉴스(${WEB_BUSAN_NEWS_BENCHMARK}점) 대비 심층·권역보도 보강 필요`);
+                setText('sv-compare-ratio', `벤치마크 대비 ${relPct}%`);
+                setWidth('sv-btv-compare-bar', sv.totalScore);
+
+                const eok = Math.floor(sv.totalMoneyManwon / 10000);
+                const remMan = sv.totalMoneyManwon % 10000;
+                const moneyFormatted = eok > 0
+                    ? `${eok}억 ${remMan.toLocaleString()}만 원`
+                    : `${sv.totalMoneyManwon.toLocaleString()}만 원`;
+
+                const totalSvPoints = Math.round((sv.totalMoneyManwon / SV_BASE_UNIT_MANWON) * SV_BASE_UNIT_SCORE);
+                const avgSvPoints = (totalSvPoints / filteredArticles.length).toFixed(1);
+
+                setText('sv-money-score', totalSvPoints.toLocaleString());
+                setText('sv-money-sub-amount', `(환산 ${moneyFormatted})`);
+                setText('sv-money-desc', `B tv 부산뉴스 ${filteredArticles.length}건 기준 · 기사당 평균 ${avgSvPoints}점 (${sv.avgMoneyManwon.toLocaleString()}만 원) · 심층보도 ${sv.inDepthPct}%`);
+            }
+
+            setText('sv-dim1-score', `${sv.dim1.score.toFixed(1)} / 25`);
+            setWidth('sv-dim1-bar', (sv.dim1.score / 25) * 100);
+            setText('sv-dim1-meta', `담당 권역 밀착 보도 ${sv.dim1.count}건`);
+
+            setText('sv-dim2-score', `${sv.dim2.score.toFixed(1)} / 25`);
+            setWidth('sv-dim2-bar', (sv.dim2.score / 25) * 100);
+            setText('sv-dim2-meta', `재난·안전·사고 대응 ${sv.dim2.count}건`);
+
+            setText('sv-dim3-score', `${sv.dim3.score.toFixed(1)} / 25`);
+            setWidth('sv-dim3-bar', (sv.dim3.score / 25) * 100);
+            setText('sv-dim3-meta', `시정 감시·심층의제 ${sv.dim3.count}건`);
+
+            setText('sv-dim4-score', `${sv.dim4.score.toFixed(1)} / 15`);
+            setWidth('sv-dim4-bar', (sv.dim4.score / 15) * 100);
+            setText('sv-dim4-meta', `복지·교육·상생 보도 ${sv.dim4.count}건`);
+
+            setText('sv-dim5-score', `${sv.dim5.score.toFixed(1)} / 10`);
+            setWidth('sv-dim5-bar', (sv.dim5.score / 10) * 100);
+            setText('sv-dim5-meta', `WEB·포토·출연 확산 ${sv.dim5.count}건`);
+        }
+
         function updateDashboardUI() {
             updateKPIs();
+            updateSocialValueUI();
             renderCharts();
             renderArticleTable();
         }
@@ -1938,150 +2435,221 @@
         }
 
         function renderCharts() {
-            const dateCounts = countBy(filteredArticles, 'date');
-            const sortedDates = Object.keys(dateCounts).sort();
-            const trendLabels = sortedDates.map(d => d.slice(5));
-            const trendValues = sortedDates.map(d => dateCounts[d]);
+            if (typeof Chart === 'undefined') return;
 
-            if (trendChartInstance) trendChartInstance.destroy();
-            trendChartInstance = new Chart(document.getElementById('trendChart'), {
-                type: 'line',
-                data: {
-                    labels: trendLabels,
-                    datasets: [{
-                        label: '출고 기사 수',
-                        data: trendValues,
-                        borderColor: '#ea002c',
-                        backgroundColor: 'rgba(234, 0, 44, 0.08)',
-                        borderWidth: 2.5,
-                        pointBackgroundColor: '#ea002c',
-                        pointRadius: 3.5,
-                        pointHoverRadius: 6,
-                        fill: true,
-                        tension: 0.3
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: { legend: { display: false } },
-                    scales: {
-                        y: { beginAtZero: true, ticks: { stepSize: 1, precision: 0 }, grid: { color: '#f1f5f9' } },
-                        x: { grid: { display: false } }
+            // 1. Reporter Social Value Comparison Bar Chart (4 Main Reporters + Others if present)
+            const trendCanvas = document.getElementById('trendChart');
+            if (trendCanvas) {
+                const repSvStats = {};
+                MAIN_REPORTERS.forEach(r => {
+                    repSvStats[r] = { svPoints: 0, count: 0 };
+                });
+
+                filteredArticles.forEach(item => {
+                    const grp = normalizeReporterGroup(item.reporter);
+                    if (!repSvStats[grp]) {
+                        repSvStats[grp] = { svPoints: 0, count: 0 };
                     }
-                }
-            });
+                    repSvStats[grp].svPoints += getArticleSvPoints(item);
+                    repSvStats[grp].count += 1;
+                });
 
-            const repCounts = countByReporterGroup(filteredArticles);
-            const sortedReps = Object.entries(repCounts).sort((a, b) => b[1] - a[1]);
+                const orderedRepKeys = [
+                    ...MAIN_REPORTERS,
+                    ...(repSvStats['기타'] && repSvStats['기타'].count > 0 ? ['기타'] : [])
+                ];
 
-            if (reporterChartInstance) reporterChartInstance.destroy();
-            reporterChartInstance = new Chart(document.getElementById('reporterChart'), {
-                type: 'bar',
-                data: {
-                    labels: sortedReps.map(r => formatReporterLabel(r[0])),
-                    datasets: [{
-                        label: '기사 건수',
-                        data: sortedReps.map(r => r[1]),
-                        backgroundColor: '#1e293b',
-                        hoverBackgroundColor: '#f47725',
-                        borderRadius: 6,
-                        barThickness: 18
-                    }]
-                },
-                options: {
-                    indexAxis: 'y',
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    onClick: (e, elements) => {
-                        if (elements.length > 0) {
-                            const idx = elements[0].index;
-                            const clickedRep = sortedReps[idx][0];
-                            const repSelect = document.getElementById('filter-reporter');
-                            repSelect.value = (repSelect.value === clickedRep) ? 'ALL' : clickedRep;
-                            applyFilters();
-                        }
+                const barLabels = orderedRepKeys.map(k => formatReporterLabel(k));
+                const barValues = orderedRepKeys.map(k => repSvStats[k].svPoints);
+                const barColors = orderedRepKeys.map(k => {
+                    if (k === '김석진') return '#ea002c';
+                    if (k === '박철우') return '#4f46e5';
+                    if (k === '장동원') return '#059669';
+                    if (k === '박재한') return '#f59e0b';
+                    return '#64748b';
+                });
+
+                if (trendChartInstance) trendChartInstance.destroy();
+                trendChartInstance = new Chart(trendCanvas, {
+                    type: 'bar',
+                    data: {
+                        labels: barLabels,
+                        datasets: [{
+                            label: '사회적 가치 점수 (점)',
+                            data: barValues,
+                            backgroundColor: barColors,
+                            borderRadius: 8,
+                            barThickness: 32
+                        }]
                     },
-                    plugins: { legend: { display: false } },
-                    scales: {
-                        x: { beginAtZero: true, ticks: { stepSize: 1, precision: 0 }, grid: { color: '#f1f5f9' } },
-                        y: { grid: { display: false } }
-                    }
-                }
-            });
-
-            const catCounts = countBy(filteredArticles, 'category');
-            const sortedCats = Object.entries(catCounts).sort((a, b) => b[1] - a[1]);
-            const catColors = sortedCats.map(c => CATEGORY_CONFIG[c[0]]?.color || '#64748b');
-
-            if (categoryChartInstance) categoryChartInstance.destroy();
-            categoryChartInstance = new Chart(document.getElementById('categoryChart'), {
-                type: 'doughnut',
-                data: {
-                    labels: sortedCats.map(c => c[0]),
-                    datasets: [{
-                        data: sortedCats.map(c => c[1]),
-                        backgroundColor: catColors,
-                        borderWidth: 2,
-                        borderColor: '#ffffff'
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    cutout: '62%',
-                    onClick: (e, elements) => {
-                        if (elements.length > 0) {
-                            const idx = elements[0].index;
-                            const clickedCat = sortedCats[idx][0];
-                            const catSelect = document.getElementById('filter-category');
-                            catSelect.value = (catSelect.value === clickedCat) ? 'ALL' : clickedCat;
-                            applyFilters();
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        onClick: (e, elements) => {
+                            if (elements.length > 0) {
+                                const idx = elements[0].index;
+                                const clickedRep = orderedRepKeys[idx];
+                                const repSelect = document.getElementById('filter-reporter');
+                                if (repSelect) {
+                                    repSelect.value = (repSelect.value === clickedRep) ? 'ALL' : clickedRep;
+                                    applyFilters();
+                                }
+                            }
+                        },
+                        plugins: {
+                            legend: { display: false },
+                            tooltip: {
+                                callbacks: {
+                                    label: (ctx) => {
+                                        const idx = ctx.dataIndex;
+                                        const key = orderedRepKeys[idx];
+                                        const stat = repSvStats[key];
+                                        const manwon = Math.round((stat.svPoints / SV_BASE_UNIT_SCORE) * SV_BASE_UNIT_MANWON);
+                                        const avgPt = stat.count > 0 ? (stat.svPoints / stat.count).toFixed(1) : '0.0';
+                                        return [
+                                            ` 누적 SV: ${stat.svPoints.toLocaleString()}점 (환산 ${manwon.toLocaleString()}만 원)`,
+                                            ` 출고 건수: ${stat.count}건 (건당 평균 ${avgPt}점)`
+                                        ];
+                                    }
+                                }
+                            }
+                        },
+                        scales: {
+                            y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: '#f1f5f9' } },
+                            x: { grid: { display: false } }
                         }
-                    },
-                    plugins: {
-                        legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } }
                     }
-                }
-            });
+                });
+            }
 
-            const fmtCounts = countBy(filteredArticles, 'format');
-            const sortedFmts = Object.entries(fmtCounts).sort((a, b) => b[1] - a[1]);
-            const fmtColors = sortedFmts.map(f => FORMAT_CONFIG[f[0]]?.color || '#64748b');
+            const repCanvas = document.getElementById('reporterChart');
+            if (repCanvas) {
+                const repCounts = countByReporterGroup(filteredArticles);
+                const sortedReps = Object.entries(repCounts).sort((a, b) => b[1] - a[1]);
 
-            if (formatChartInstance) formatChartInstance.destroy();
-            formatChartInstance = new Chart(document.getElementById('formatChart'), {
-                type: 'doughnut',
-                data: {
-                    labels: sortedFmts.map(f => f[0]),
-                    datasets: [{
-                        data: sortedFmts.map(f => f[1]),
-                        backgroundColor: fmtColors,
-                        borderWidth: 2,
-                        borderColor: '#ffffff'
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    cutout: '62%',
-                    onClick: (e, elements) => {
-                        if (elements.length > 0) {
-                            const idx = elements[0].index;
-                            const clickedFmt = sortedFmts[idx][0];
-                            const fmtSelect = document.getElementById('filter-format');
-                            fmtSelect.value = (fmtSelect.value === clickedFmt) ? 'ALL' : clickedFmt;
-                            applyFilters();
+                if (reporterChartInstance) reporterChartInstance.destroy();
+                reporterChartInstance = new Chart(repCanvas, {
+                    type: 'bar',
+                    data: {
+                        labels: sortedReps.map(r => formatReporterLabel(r[0])),
+                        datasets: [{
+                            label: '기사 건수',
+                            data: sortedReps.map(r => r[1]),
+                            backgroundColor: '#1e293b',
+                            hoverBackgroundColor: '#f47725',
+                            borderRadius: 6,
+                            barThickness: 18
+                        }]
+                    },
+                    options: {
+                        indexAxis: 'y',
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        onClick: (e, elements) => {
+                            if (elements.length > 0) {
+                                const idx = elements[0].index;
+                                const clickedRep = sortedReps[idx][0];
+                                const repSelect = document.getElementById('filter-reporter');
+                                if (repSelect) {
+                                    repSelect.value = (repSelect.value === clickedRep) ? 'ALL' : clickedRep;
+                                    applyFilters();
+                                }
+                            }
+                        },
+                        plugins: { legend: { display: false } },
+                        scales: {
+                            x: { beginAtZero: true, ticks: { stepSize: 1, precision: 0 }, grid: { color: '#f1f5f9' } },
+                            y: { grid: { display: false } }
                         }
-                    },
-                    plugins: {
-                        legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } }
                     }
-                }
-            });
+                });
+            }
+
+            const catCanvas = document.getElementById('categoryChart');
+            if (catCanvas) {
+                const catCounts = countBy(filteredArticles, 'category');
+                const sortedCats = Object.entries(catCounts).sort((a, b) => b[1] - a[1]);
+                const catColors = sortedCats.map(c => CATEGORY_CONFIG[c[0]]?.color || '#64748b');
+
+                if (categoryChartInstance) categoryChartInstance.destroy();
+                categoryChartInstance = new Chart(catCanvas, {
+                    type: 'doughnut',
+                    data: {
+                        labels: sortedCats.map(c => c[0]),
+                        datasets: [{
+                            data: sortedCats.map(c => c[1]),
+                            backgroundColor: catColors,
+                            borderWidth: 2,
+                            borderColor: '#ffffff'
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        cutout: '62%',
+                        onClick: (e, elements) => {
+                            if (elements.length > 0) {
+                                const idx = elements[0].index;
+                                const clickedCat = sortedCats[idx][0];
+                                const catSelect = document.getElementById('filter-category');
+                                if (catSelect) {
+                                    catSelect.value = (catSelect.value === clickedCat) ? 'ALL' : clickedCat;
+                                    applyFilters();
+                                }
+                            }
+                        },
+                        plugins: {
+                            legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } }
+                        }
+                    }
+                });
+            }
+
+            const fmtCanvas = document.getElementById('formatChart');
+            if (fmtCanvas) {
+                const fmtCounts = countBy(filteredArticles, 'format');
+                const sortedFmts = Object.entries(fmtCounts).sort((a, b) => b[1] - a[1]);
+                const fmtColors = sortedFmts.map(f => FORMAT_CONFIG[f[0]]?.color || '#64748b');
+
+                if (formatChartInstance) formatChartInstance.destroy();
+                formatChartInstance = new Chart(fmtCanvas, {
+                    type: 'doughnut',
+                    data: {
+                        labels: sortedFmts.map(f => f[0]),
+                        datasets: [{
+                            data: sortedFmts.map(f => f[1]),
+                            backgroundColor: fmtColors,
+                            borderWidth: 2,
+                            borderColor: '#ffffff'
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        cutout: '62%',
+                        onClick: (e, elements) => {
+                            if (elements.length > 0) {
+                                const idx = elements[0].index;
+                                const clickedFmt = sortedFmts[idx][0];
+                                const fmtSelect = document.getElementById('filter-format');
+                                if (fmtSelect) {
+                                    fmtSelect.value = (fmtSelect.value === clickedFmt) ? 'ALL' : clickedFmt;
+                                    applyFilters();
+                                }
+                            }
+                        },
+                        plugins: {
+                            legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } }
+                        }
+                    }
+                });
+            }
         }
 
-        function handleAddSingleArticle(e) {
+        // =========================================================================
+        // 8. SINGLE ADD, DETAIL EDIT & DELETE HANDLERS (WITH SUPABASE SYNC)
+        // =========================================================================
+        async function handleAddSingleArticle(e) {
             e.preventDefault();
             const rawTitle = document.getElementById('add-title').value.trim();
             const title = cleanArticleTitle(rawTitle);
@@ -2096,7 +2664,7 @@
             if (category === 'AUTO') category = detectCategory(title + ' ' + summary);
             if (district === 'AUTO') district = detectDistrict(title + ' ' + summary);
 
-            allArticles.unshift({
+            const newArt = {
                 id: 'manual_' + Date.now(),
                 title,
                 reporter,
@@ -2106,19 +2674,24 @@
                 district,
                 summary,
                 url: DEFAULT_NEWSROOM_URL
-            });
+            };
 
+            allArticles.unshift(newArt);
             saveArticlesToStorage();
+            if (supabaseClient) {
+                await upsertArticlesToSupabase([newArt]);
+            }
             populateFilterOptions();
             applyFilters();
             closeModal('add-modal');
             e.target.reset();
-            document.getElementById('add-date').value = getTodayStr();
+            const addDateEl = document.getElementById('add-date');
+            if (addDateEl) addDateEl.value = getTodayStr();
             showToast('새 기사가 추가되었습니다.', 'success');
         }
 
         function openArticleDetail(id) {
-            const art = allArticles.find(a => a.id === id);
+            const art = allArticles.find(a => String(a.id) === String(id));
             if (!art) return;
 
             document.getElementById('detail-id').value = art.id;
@@ -2135,9 +2708,9 @@
             openModal('detail-modal');
         }
 
-        function saveDetailChanges() {
+        async function saveDetailChanges() {
             const id = document.getElementById('detail-id').value;
-            const art = allArticles.find(a => a.id === id);
+            const art = allArticles.find(a => String(a.id) === String(id));
             if (!art) return;
 
             art.reporter = formatReporterLabel(document.getElementById('detail-reporter-select').value);
@@ -2146,16 +2719,32 @@
             art.district = document.getElementById('detail-district').value;
 
             saveArticlesToStorage();
+            if (supabaseClient) {
+                await upsertArticlesToSupabase([art]);
+            }
             populateFilterOptions();
             applyFilters();
             closeModal('detail-modal');
             showToast('기사 분류 정보가 업데이트되었습니다.', 'success');
         }
 
-        function deleteCurrentArticle() {
+        async function deleteCurrentArticle() {
             const id = document.getElementById('detail-id').value;
-            allArticles = allArticles.filter(a => a.id !== id);
+            const target = allArticles.find(a => String(a.id) === String(id));
+            allArticles = allArticles.filter(a => String(a.id) !== String(id));
             saveArticlesToStorage();
+            if (supabaseClient && target) {
+                try {
+                    await supabaseClient
+                        .from('busan_articles')
+                        .delete()
+                        .eq('date', target.date)
+                        .eq('title', target.title);
+                    await refreshSupabaseMonthList();
+                } catch (err) {
+                    console.warn('Supabase single delete warning:', err);
+                }
+            }
             populateFilterOptions();
             applyFilters();
             closeModal('detail-modal');
@@ -2170,32 +2759,45 @@
                 showToast('내보낼 기사가 없습니다.', 'error');
                 return;
             }
-            const headers = ['보도일', '형식', '분야', '자치구_출입처', '기사제목', '취재기자', '요약', '링크'];
-            const rows = filteredArticles.map(a => [
-                a.date,
-                a.format || '단신',
-                a.category,
-                a.district,
-                `"${a.title.replace(/"/g, '""')}"`,
-                formatReporterLabel(a.reporter),
-                `"${a.summary.replace(/"/g, '""')}"`,
-                a.url
-            ]);
+            const sv = calculateSocialValueMetrics(filteredArticles);
+            const headers = ['보도일', '형식', '분야', '자치구_출입처', '기사제목', '취재기자', 'SV점수', '환산SV_만원', '요약', '링크'];
+            const rows = filteredArticles.map(a => {
+                const itemPts = getArticleSvPoints(a);
+                const itemSv = Math.round((itemPts / SV_BASE_UNIT_SCORE) * SV_BASE_UNIT_MANWON);
+                return [
+                    a.date,
+                    a.format || '단신',
+                    a.category,
+                    a.district,
+                    `"${String(a.title || '').replace(/"/g, '""')}"`,
+                    formatReporterLabel(a.reporter),
+                    itemPts,
+                    itemSv,
+                    `"${String(a.summary || '').replace(/"/g, '""')}"`,
+                    a.url
+                ];
+            });
 
-            const csvContent = '\uFEFF' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+            const summaryFooter = [
+                `#Btv부산뉴스_L-SVI: ${sv.totalScore}점 (일반웹부산뉴스 ${WEB_BUSAN_NEWS_BENCHMARK}점 대비 ${(sv.totalScore - WEB_BUSAN_NEWS_BENCHMARK >= 0 ? '+' : '') + (sv.totalScore - WEB_BUSAN_NEWS_BENCHMARK).toFixed(1)}점)`,
+                `총환산SV: ${sv.totalMoneyManwon}만원`
+            ].join(' | ');
+
+            const csvContent = '\uFEFF' + [headers.join(','), ...rows.map(r => r.join(',')), '', `"${summaryFooter}"`].join('\n');
             const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
-            a.download = `SKB_부산보도국_기사분석_${getTodayStr()}.csv`;
+            a.download = `SKB_부산보도국_기사및SV분석_${getTodayStr()}.csv`;
             a.click();
             URL.revokeObjectURL(url);
-            showToast(`CSV 파일(${filteredArticles.length}건) 다운로드가 시작되었습니다.`, 'success');
+            showToast(`CSV 파일(${filteredArticles.length}건 · SV 비교분석 포함) 다운로드가 시작되었습니다.`, 'success');
         }
 
         function openModal(id) {
-            document.getElementById(id).classList.remove('hidden');
-            lucide.createIcons();
+            const el = document.getElementById(id);
+            if (el) el.classList.remove('hidden');
+            if (typeof lucide !== 'undefined') lucide.createIcons();
         }
 
         function closeModal(id) {
@@ -2205,6 +2807,7 @@
 
         function showToast(message, type = 'info') {
             const container = document.getElementById('toast-container');
+            if (!container) return;
             const toast = document.createElement('div');
             const colors = {
                 success: 'bg-emerald-900 text-white border-emerald-700',
@@ -2253,13 +2856,24 @@
         // =========================================================================
         // 10. INITIALIZATION
         // =========================================================================
-        window.addEventListener('DOMContentLoaded', () => {
+        window.addEventListener('DOMContentLoaded', async () => {
             const addDateEl = document.getElementById('add-date');
             if (addDateEl) addDateEl.value = getTodayStr();
-            loadArticlesFromStorage();
+
+            const hasSupabase = initSupabaseClient();
+            if (hasSupabase) {
+                const loaded = await fetchArticlesFromSupabase(false);
+                if (!loaded) {
+                    loadArticlesFromStorage();
+                }
+            } else {
+                loadArticlesFromStorage();
+                await refreshSupabaseMonthList();
+            }
+
             populateFilterOptions();
             applyFilters();
-            lucide.createIcons();
+            if (typeof lucide !== 'undefined') lucide.createIcons();
         });
     </script>
 </body>
