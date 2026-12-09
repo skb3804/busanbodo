@@ -315,15 +315,27 @@
                             <p class="text-xs text-slate-500 mt-0.5">일반 웹 부산뉴스 종합 벤치마크 대비 B tv 부산뉴스 공익 지수(L-SVI) 비교 및 환산 가치</p>
                         </div>
                     </div>
-                    <button type="button" onclick="toggleSvFormulaGuide()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 transition-colors self-start sm:self-auto cursor-pointer">
-                        <i data-lucide="info" class="w-3.5 h-3.5"></i>
-                        <span>산출·비교 기준 보기</span>
-                    </button>
+                    <div class="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                        <button type="button" onclick="downloadSvFormulaWord()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition-colors cursor-pointer" title="사회적 가치(SV) 산출 공식 및 평가 기준을 Word(.doc) 문서로 다운로드">
+                            <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
+                            <span>산출공식 워드(.doc) 다운로드</span>
+                        </button>
+                        <button type="button" onclick="toggleSvFormulaGuide()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 transition-colors cursor-pointer">
+                            <i data-lucide="info" class="w-3.5 h-3.5"></i>
+                            <span>산출·비교 기준 보기</span>
+                        </button>
+                    </div>
                 </div>
 
                 <!-- Collapsible Formula Explanation -->
                 <div id="sv-formula-guide" class="hidden bg-slate-50 rounded-xl border border-slate-200/80 p-4 text-xs text-slate-600 space-y-2 leading-relaxed">
-                    <p class="font-bold text-slate-800">📊 B tv 부산뉴스 vs 일반 웹 부산뉴스 비교 평가 기준</p>
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <p class="font-bold text-slate-800">📊 B tv 부산뉴스 vs 일반 웹 부산뉴스 비교 평가 기준</p>
+                        <button type="button" onclick="downloadSvFormulaWord()" class="inline-flex items-center gap-1 text-xs font-bold text-blue-600 hover:underline self-start sm:self-auto cursor-pointer">
+                            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                            <span>전체 산출 공식표 워드(.doc) 저장</span>
+                        </button>
+                    </div>
                     <ul class="list-disc pl-4 space-y-1">
                         <li><strong>일반 웹 부산뉴스 종합 기준 (벤치마크 64.5점)</strong>: 주요 포털·온라인 매체의 부산 관련 일반 뉴스 표본(광역 시정·단순 보도자료 비중 높고 기초구 밀착도 및 심층 기획 비중이 낮은 구조: 지역밀착 12.0 + 재난안전 16.5 + 시정감시 15.0 + 포용복지 11.0 + 디지털확산 10.0)과 동일 기준으로 비교 평가합니다.</li>
                         <li><strong>B tv 부산뉴스 사회적 가치 지수 (L-SVI, 100점 만점)</strong>: 담당 7개 권역 밀착도(25점) + 재난·안전 기여도(25점) + 시정 감시·심층의제(25점) + 취약계층·공동체 포용(15점) + 디지털·시민접근(10점) 합산</li>
@@ -2182,6 +2194,190 @@
         function toggleSvFormulaGuide() {
             const el = document.getElementById('sv-formula-guide');
             if (el) el.classList.toggle('hidden');
+        }
+
+        function downloadSvFormulaWord() {
+            const sv = calculateSocialValueMetrics(filteredArticles);
+            const totalSvPoints = Math.round((sv.totalMoneyManwon / SV_BASE_UNIT_MANWON) * SV_BASE_UNIT_SCORE);
+            const diff = Number((sv.totalScore - WEB_BUSAN_NEWS_BENCHMARK).toFixed(1));
+            const diffStr = diff >= 0 ? `+${diff.toFixed(1)}점 우위` : `${diff.toFixed(1)}점`;
+            const today = getTodayStr();
+
+            const docHtml = `
+                <html xmlns:o="urn:schemas-microsoft-com:office:office"
+                      xmlns:w="urn:schemas-microsoft-com:office:word"
+                      xmlns="http://www.w3.org/TR/REC-html40">
+                <head>
+                    <meta charset="utf-8">
+                    <title>SK브로드밴드 부산보도국 사회적 가치(SV) 산출 공식 및 평가 기준</title>
+                    <style>
+                        body { font-family: 'Malgun Gothic', '맑은 고딕', sans-serif; color: #1e293b; line-height: 1.6; font-size: 10.5pt; }
+                        h1 { font-size: 18pt; color: #0f172a; border-bottom: 2px solid #ea002c; padding-bottom: 8px; margin-bottom: 6px; }
+                        .subtitle { font-size: 9.5pt; color: #64748b; margin-bottom: 18px; }
+                        h2 { font-size: 13pt; color: #1e3a8a; margin-top: 20px; margin-bottom: 8px; border-left: 4px solid #ea002c; padding-left: 8px; }
+                        p { margin: 6px 0; }
+                        table { width: 100%; border-collapse: collapse; margin: 10px 0 16px 0; font-size: 9.5pt; }
+                        th { background-color: #f1f5f9; color: #0f172a; font-weight: bold; border: 1px solid #cbd5e1; padding: 7px 8px; text-align: center; }
+                        td { border: 1px solid #cbd5e1; padding: 7px 8px; vertical-align: middle; }
+                        .center { text-align: center; }
+                        .right { text-align: right; }
+                        .formula-box { background-color: #f8fafc; border: 1px solid #cbd5e1; padding: 10px 14px; margin: 10px 0; font-weight: bold; color: #0f172a; }
+                        .highlight { color: #ea002c; font-weight: bold; }
+                        .footer { margin-top: 24px; font-size: 9pt; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 8px; }
+                    </style>
+                </head>
+                <body>
+                    <h1>SK브로드밴드 B tv 부산뉴스 사회적 가치(SV) 산출 공식 가이드</h1>
+                    <p class="subtitle">작성일: ${today} | 대상 권역: 부산 7개 담당 구(강서·남·동·사하·사상·서·수영구) 및 부산 광역 현안</p>
+
+                    <h2>1. 지역뉴스 사회적 가치 지수 (L-SVI, 100점 만점) 산출 공식</h2>
+                    <p>지역방송(SO 지역채널) 뉴스의 공익적 기여도를 5대 핵심 영역(총 100점 만점)으로 정량화하여 산출합니다.</p>
+                    <div class="formula-box">
+                        L-SVI (100점) = ① 담당권역 밀착(25점) + ② 재난·안전 기여(25점) + ③ 시정 감시·의제(25점) + ④ 취약계층·포용(15점) + ⑤ 디지털·시민접근(10점)
+                    </div>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th style="width: 18%;">평가 영역</th>
+                                <th style="width: 10%;">배점</th>
+                                <th style="width: 44%;">세부 산출 공식</th>
+                                <th style="width: 28%;">일반 웹 부산뉴스 기준(64.5점)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><strong>① 담당권역 밀착</strong></td>
+                                <td class="center">25점</td>
+                                <td>(담당 7개 구 보도 커버리지율 × 12점) + min(1, 권역밀착기사비율 ÷ 0.55) × 13점</td>
+                                <td class="center">12.0점 (광역 시정 편중)</td>
+                            </tr>
+                            <tr>
+                                <td><strong>② 재난·안전 기여</strong></td>
+                                <td class="center">25점</td>
+                                <td>min(1, 재난·안전·사고 대응 기사비율 ÷ 0.25) × 25점</td>
+                                <td class="center">16.5점 (단순 사건사고 위주)</td>
+                            </tr>
+                            <tr>
+                                <td><strong>③ 시정 감시·의제</strong></td>
+                                <td class="center">25점</td>
+                                <td>min(1, 심층 리포트·대담·행정감시 기사비율 ÷ 0.45) × 25점</td>
+                                <td class="center">15.0점 (보도자료 전재 비중 높음)</td>
+                            </tr>
+                            <tr>
+                                <td><strong>④ 취약계층·포용</strong></td>
+                                <td class="center">15점</td>
+                                <td>min(1, 교육·복지·돌봄·소상공인 기사비율 ÷ 0.30) × 15점</td>
+                                <td class="center">11.0점</td>
+                            </tr>
+                            <tr>
+                                <td><strong>⑤ 디지털·시민접근</strong></td>
+                                <td class="center">10점</td>
+                                <td>min(1, WEB·포토뉴스·출연 확산 기사비율 ÷ 0.25) × 10점</td>
+                                <td class="center">10.0점</td>
+                            </tr>
+                        </tbody>
+                    </table>
+
+                    <h2>2. 기사별 환산 사회적 가치(SV 점수 및 화폐 가치) 산출 공식</h2>
+                    <p>개별 기사의 제작 투입도(형식 계수)와 사회적 파급력(분야 가중치)을 반영하여 기사당 SV 점수와 공익 캠페인·매체 대체가치(원화)를 산출합니다.</p>
+                    <div class="formula-box">
+                        • 기사별 SV 점수(pt) = 기준점수(10점) × 형식별 제작 계수 × 분야별 공익 가중치<br/>
+                        • 기사별 환산 금액(만 원) = 기준단가(50만 원) × 형식별 제작 계수 × 분야별 공익 가중치
+                    </div>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th style="width: 25%;">기사 형식 구분</th>
+                                <th style="width: 15%;">제작 계수</th>
+                                <th style="width: 35%;">주제 분야 구분</th>
+                                <th style="width: 25%;">공익성 가중치</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td class="center">리포트 / ST대담</td>
+                                <td class="center"><strong>2.0배</strong></td>
+                                <td class="center">사건/사고 (재난·안전)</td>
+                                <td class="center"><strong>1.5배</strong></td>
+                            </tr>
+                            <tr>
+                                <td class="center">출연 (스튜디오 해설)</td>
+                                <td class="center"><strong>1.5배</strong></td>
+                                <td class="center">정치/행정 (의회·시정 감시)</td>
+                                <td class="center"><strong>1.3배</strong></td>
+                            </tr>
+                            <tr>
+                                <td class="center">WEB (온라인 특화)</td>
+                                <td class="center"><strong>1.2배</strong></td>
+                                <td class="center">교육 / 사회 (복지·생활밀착)</td>
+                                <td class="center"><strong>1.2배</strong></td>
+                            </tr>
+                            <tr>
+                                <td class="center">단신 (일반 스트레이트)</td>
+                                <td class="center"><strong>1.0배</strong></td>
+                                <td class="center">경제 (지역산업·소상공인)</td>
+                                <td class="center"><strong>1.1배</strong></td>
+                            </tr>
+                            <tr>
+                                <td class="center">포토뉴스</td>
+                                <td class="center"><strong>0.8배</strong></td>
+                                <td class="center">문화/생활 · 스포츠 · 인물 · 기타</td>
+                                <td class="center"><strong>1.0배</strong></td>
+                            </tr>
+                        </tbody>
+                    </table>
+
+                    <h2>3. 등급 판정 기준 및 현재 조회 데이터 산출 요약</h2>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>L-SVI 점수 구간</th>
+                                <th>평가 등급</th>
+                                <th>현재 대시보드 분석 결과 (${filteredArticles.length}건 기준)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td class="center">85.0점 이상</td>
+                                <td class="center">최우수 공익보도 (S)</td>
+                                <td rowspan="4">
+                                    • <strong>B tv 부산뉴스 L-SVI</strong>: <span class="highlight">${sv.totalScore.toFixed(1)}점</span> (${sv.gradeText})<br/>
+                                    • <strong>일반 웹 부산뉴스 대비</strong>: ${WEB_BUSAN_NEWS_BENCHMARK}점 기준 <strong>${diffStr}</strong><br/>
+                                    • <strong>누적 환산 SV</strong>: <strong>${totalSvPoints.toLocaleString()}점</strong> (약 ${sv.totalMoneyManwon.toLocaleString()}만 원)
+                                </td>
+                            </tr>
+                            <tr>
+                                <td class="center">70.0 ~ 84.9점</td>
+                                <td class="center">우수 지역밀착 (A)</td>
+                            </tr>
+                            <tr>
+                                <td class="center">55.0 ~ 69.9점</td>
+                                <td class="center">양호 (B)</td>
+                            </tr>
+                            <tr>
+                                <td class="center">55.0점 미만</td>
+                                <td class="center">보통 (C)</td>
+                            </tr>
+                        </tbody>
+                    </table>
+
+                    <div class="footer">
+                        SK브로드밴드 부산보도국 기사 분석 대시보드 자동 생성 문서
+                    </div>
+                </body>
+                </html>
+            `;
+
+            const blob = new Blob(['\uFEFF', docHtml], { type: 'application/msword;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `SKB_Btv부산뉴스_사회적가치_산출공식_${today}.doc`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            showToast('사회적 가치(SV) 산출 공식 워드(.doc) 파일이 다운로드되었습니다.', 'success');
         }
 
         function getArticleSvPoints(art) {
